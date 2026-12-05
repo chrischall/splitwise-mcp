@@ -9,6 +9,7 @@ import type { AddressInfo } from 'net';
 import { SplitwiseClient } from '../../src/client.js';
 import { registerExpenseTools } from '../../src/tools/expenses.js';
 import { createTestHarness, parseToolResult } from '../helpers.js';
+import { confirmPreview } from '@chrischall/mcp-utils/test';
 
 interface Captured {
   method: string;
@@ -44,8 +45,7 @@ async function formOf(req: Captured): Promise<FormData> {
 
 /** Run the two-step token flow (the harness has no elicitation handler). */
 async function confirmed(name: string, args: Record<string, unknown>) {
-  const first = parseToolResult<{ status: string; confirmToken: string }>(await harness.callTool(name, args));
-  expect(first.status).toBe('confirmation-required');
+  const first = await confirmPreview(harness, name, args);
   expect(captured).toHaveLength(0); // phase 1 never writes to Splitwise
   return harness.callTool(name, { ...args, confirmToken: first.confirmToken });
 }

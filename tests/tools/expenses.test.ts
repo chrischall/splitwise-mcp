@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { flattenUsers, registerExpenseTools } from '../../src/tools/expenses.js';
 import { client } from '../../src/client.js';
 import { confirmedCall, createTestHarness } from '../helpers.js';
+import { textOf } from '@chrischall/mcp-utils/test';
 
 // Tool registrars use the module-level `client` singleton; spy on its `request`.
 const mockRequest = vi.spyOn(client, 'request').mockResolvedValue(undefined as never);
@@ -212,7 +213,7 @@ describe('confirm-gate', () => {
   it('sw_delete_expense without confirmToken returns a preview and makes NO network call', async () => {
     const result = await harness.callTool('sw_delete_expense', { id: 5 });
     expect(mockRequest).not.toHaveBeenCalled();
-    const body = JSON.parse(result.content[0].text as string);
+    const body = JSON.parse(textOf(result));
     expect(body.status).toBe('confirmation-required');
     expect(body.preview).toMatchObject({ method: 'POST', path: '/delete_expense/5' });
   });
@@ -220,7 +221,7 @@ describe('confirm-gate', () => {
   it('sw_create_expense without confirmToken returns a preview and makes NO network call', async () => {
     const result = await harness.callTool('sw_create_expense', { group_id: 0, description: 'x', cost: '1.00', split_equally: true });
     expect(mockRequest).not.toHaveBeenCalled();
-    const body = JSON.parse(result.content[0].text as string);
+    const body = JSON.parse(textOf(result));
     expect(body.status).toBe('confirmation-required');
     expect(body.preview.willSend).toEqual({ group_id: 0, description: 'x', cost: '1.00', split_equally: true });
   });

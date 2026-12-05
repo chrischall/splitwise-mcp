@@ -12,7 +12,7 @@ import {
 import type { SplitwiseClient } from '../client.js';
 import { UNTRUSTED_DESCRIPTION_SUFFIX, swUntrustedResult } from './_untrusted.js';
 import { assertNotDeleted, explainForbidden } from './_expense-state.js';
-import { moneyMeta, withToolMeta } from './hints.js';
+import { moneyMeta } from './hints.js';
 import { BRIEF_NOTIFICATION_CAP, notificationsBrief } from './_brief.js';
 
 export function registerUtilityTools(server: McpServer, client: SplitwiseClient): void {
@@ -88,7 +88,8 @@ export function registerUtilityTools(server: McpServer, client: SplitwiseClient)
     },
   );
 
-  withToolMeta(server, moneyMeta('send', { aliases: ['comment on an expense'] }), () => registerWrite(server, defineWrite({
+  registerWrite(server, defineWrite({
+    _meta: moneyMeta('send', { aliases: ['comment on an expense'] }),
     name: 'sw_create_comment',
     description:
       'Add a comment to a Splitwise expense (visible to other participants). Refused up front, naming who deleted it, if the expense is deleted — restore it with sw_undelete_expense first.',
@@ -113,9 +114,10 @@ export function registerUtilityTools(server: McpServer, client: SplitwiseClient)
     execute: ({ expense_id, content }) =>
       explainForbidden(client, expense_id, () => client.request('POST', '/create_comment', { expense_id, content })),
     render: minifiedResult,
-  })));
+  }));
 
-  withToolMeta(server, moneyMeta('change'), () => registerWrite(server, defineWrite({
+  registerWrite(server, defineWrite({
+    _meta: moneyMeta('change'),
     name: 'sw_delete_comment',
     description: 'Delete a comment by id.',
     inputSchema: z.object({
@@ -133,5 +135,5 @@ export function registerUtilityTools(server: McpServer, client: SplitwiseClient)
     }),
     execute: (id) => client.request('POST', `/delete_comment/${id}`),
     render: minifiedResult,
-  })));
+  }));
 }

@@ -1,4 +1,4 @@
-import { projectOrRaw, pruneUndefined, stripMediaUrls, type View } from '@chrischall/mcp-utils';
+import { asArray, asRecord, projectOrRaw, pruneUndefined, stripMediaUrls, type JsonRecord, type View } from '@chrischall/mcp-utils';
 
 /**
  * The compact projection (`@chrischall/mcp-utils`' `view` vocabulary;
@@ -25,15 +25,7 @@ export const SW_VIEWS = ['compact', 'full'] as const;
 
 const LABEL = 'splitwise-mcp';
 
-type Dict = Record<string, unknown>;
-
-function asDict(v: unknown): Dict | undefined {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : undefined;
-}
-
-function asList(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
+type Dict = JsonRecord;
 
 /** "Sam Doe" from the first/last pair Splitwise returns on every user shape. */
 export function nameOf(user: Dict | undefined): string | undefined {
@@ -62,7 +54,7 @@ export const PERSON_VIEW_NOTE =
  * an invite has not been accepted.
  */
 export function compactPerson(raw: unknown): Dict {
-  const u = asDict(raw) ?? {};
+  const u = asRecord(raw) ?? {};
   // `pruneUndefined`, so an optional field is ABSENT rather than
   // present-and-undefined: "not reported" and "none" have to stay different
   // facts at every layer, not only after serialisation.
@@ -71,7 +63,7 @@ export function compactPerson(raw: unknown): Dict {
     name: nameOf(u),
     email: u.email,
     registration_status: u.registration_status,
-    balance: asList(u.balance).length > 0 ? u.balance : undefined,
+    balance: asArray(u.balance).length > 0 ? u.balance : undefined,
   });
 }
 
@@ -86,14 +78,14 @@ export function compactPerson(raw: unknown): Dict {
  * simplification is on — `full` has both.
  */
 export function compactGroup(raw: unknown): Dict {
-  const g = asDict(raw) ?? {};
+  const g = asRecord(raw) ?? {};
   return pruneUndefined({
     id: g.id,
     name: g.name,
     group_type: g.group_type,
     updated_at: g.updated_at,
-    members: asList(g.members).map(compactPerson),
-    simplified_debts: asList(g.simplified_debts).length > 0 ? g.simplified_debts : undefined,
+    members: asArray(g.members).map(compactPerson),
+    simplified_debts: asArray(g.simplified_debts).length > 0 ? g.simplified_debts : undefined,
     invite_link: g.invite_link,
   });
 }
@@ -115,7 +107,7 @@ export function compactGroup(raw: unknown): Dict {
  * on every expense in a live account.
  */
 export function compactExpense(raw: unknown): Dict {
-  const e = asDict(raw) ?? {};
+  const e = asRecord(raw) ?? {};
   return pruneUndefined({
     id: e.id,
     group_id: e.group_id,
@@ -124,25 +116,25 @@ export function compactExpense(raw: unknown): Dict {
     cost: e.cost,
     currency_code: e.currency_code,
     date: e.date,
-    category: asDict(e.category)?.name,
+    category: asRecord(e.category)?.name,
     payment: e.payment === true ? true : undefined,
-    created_by: nameOf(asDict(e.created_by)),
+    created_by: nameOf(asRecord(e.created_by)),
     updated_at: e.updated_at,
-    updated_by: nameOf(asDict(e.updated_by)),
+    updated_by: nameOf(asRecord(e.updated_by)),
     // Kept only when set. A deleted expense still comes back from the list
     // endpoint, and a caller that cannot see `deleted_at` will count it.
     deleted_at: e.deleted_at ?? undefined,
     // Who deleted it is the first question after "is it deleted" — in a shared
     // group it is often not the caller. Without it here, every reconciliation
     // needed a second `view: "full"` read.
-    deleted_by: e.deleted_at ? nameOf(asDict(e.deleted_by)) : undefined,
+    deleted_by: e.deleted_at ? nameOf(asRecord(e.deleted_by)) : undefined,
     comments_count: e.comments_count,
     repayments: e.repayments,
-    users: asList(e.users).map((entry) => {
-      const u = asDict(entry) ?? {};
+    users: asArray(e.users).map((entry) => {
+      const u = asRecord(entry) ?? {};
       return {
-        id: u.user_id ?? asDict(u.user)?.id,
-        name: nameOf(asDict(u.user)),
+        id: u.user_id ?? asRecord(u.user)?.id,
+        name: nameOf(asRecord(u.user)),
         paid_share: u.paid_share,
         owed_share: u.owed_share,
         net_balance: u.net_balance,
@@ -155,7 +147,7 @@ export function compactExpense(raw: unknown): Dict {
 }
 
 function hasReceipt(e: Dict): boolean {
-  return typeof asDict(e.receipt)?.original === 'string';
+  return typeof asRecord(e.receipt)?.original === 'string';
 }
 
 /**
@@ -166,17 +158,17 @@ function hasReceipt(e: Dict): boolean {
  * none of it. `sw_get_expense` has the rest.
  */
 export function rowExpense(raw: unknown): Dict {
-  const e = asDict(raw) ?? {};
+  const e = asRecord(raw) ?? {};
   return pruneUndefined({
     id: e.id,
     date: e.date,
     description: e.description,
     cost: e.cost,
     currency_code: e.currency_code,
-    category: asDict(e.category)?.name,
-    created_by: nameOf(asDict(e.created_by)),
+    category: asRecord(e.category)?.name,
+    created_by: nameOf(asRecord(e.created_by)),
     deleted_at: e.deleted_at ?? undefined,
-    deleted_by: e.deleted_at ? nameOf(asDict(e.deleted_by)) : undefined,
+    deleted_by: e.deleted_at ? nameOf(asRecord(e.deleted_by)) : undefined,
     comments_count: e.comments_count,
     has_receipt: hasReceipt(e),
   });
@@ -197,7 +189,7 @@ function projectList(view: View, payload: unknown, key: string, map: (item: unkn
   return projectOrRaw(
     payload,
     (p) => {
-      const box = asDict(p);
+      const box = asRecord(p);
       const items = box?.[key];
       if (!box || !Array.isArray(items)) throw new Error(`expected a ${key}[] array`);
       return { ...box, [key]: items.map(map) };
@@ -216,7 +208,7 @@ function projectOne(view: View, payload: unknown, key: string, map: (item: unkno
   return projectOrRaw(
     payload,
     (p) => {
-      const box = asDict(p);
+      const box = asRecord(p);
       if (!box || box[key] === undefined) throw new Error(`expected a ${key} object`);
       return { ...box, [key]: map(box[key]) };
     },

@@ -5,8 +5,9 @@ MCP server for Splitwise. Wraps the Splitwise REST API (`https://secure.splitwis
 ## Commands
 
 ```bash
-npm run build          # tsc + esbuild bundle → dist/index.js + dist/bundle.js
-npm test               # tsc typecheck + vitest run
+npm run build          # tsc + mcp-utils-bundle → dist/index.js + dist/bundle.js
+npm test               # tsc typecheck (src + tests) + vitest run
+npm run skills:check   # skills/*/SKILL.md fleet sections match their sources
 npm run test:watch     # vitest watch
 npm run test:coverage  # tsc typecheck + vitest run --coverage (v8 reporter, no thresholds)
 ```
@@ -81,11 +82,11 @@ SPLITWISE_OUTPUT_DIR=<path>    # Optional. Where sw_get_receipt writes files (de
 SPLITWISE_INPUT_DIR=<path>     # Optional. The only dir receipt.path may read; unset (the hosted case) = base64 only
 ```
 
-Loaded via `loadDotenvSafely` (from `@chrischall/mcp-utils`) from `.env` next to `dist/`, with `override: false` so a host-provided value always wins; a missing `dotenv` module is swallowed (mcpb bundles externalize it — see `bundle` script's `--external:dotenv` — and the host provides env). `readEnvVar` (also from `@chrischall/mcp-utils`) treats blank, `"undefined"`, `"null"`, and unsubstituted `${FOO}` placeholders as unset.
+Loaded via `loadDotenvSafely` (from `@chrischall/mcp-utils`) from `.env` next to `dist/`, with `override: false` so a host-provided value always wins; a missing `dotenv` module is swallowed (`mcp-utils-bundle` leaves it external, and the host provides env). `readEnvVar` (also from `@chrischall/mcp-utils`) treats blank, `"undefined"`, `"null"`, and unsubstituted `${FOO}` placeholders as unset.
 
 ## Testing
 
-Tests live in `tests/` (vitest). No real API calls — `fetch` is mocked. `tests/helpers.ts` builds the fake transport / client. Coverage is collected (v8) but no thresholds are enforced.
+Tests live in `tests/` (vitest, `defineFleetConfig`). No real API calls — `fetch` is mocked. Contract tests (server boot, packaging, annotations, mint hints, confirm flow) use the `@chrischall/mcp-utils/test` kit; `tests/helpers.ts` adds `confirmedCall` / `writes`. Coverage is collected (v8) but no thresholds are enforced.
 
 ## Plugin / Marketplace
 
@@ -100,35 +101,9 @@ skills/splitwise-mcp/
   SKILL.md          # Claude Code skill — teaches Claude when/how to use the tools
 ```
 
-## Publishing constraints
+## Publishing and versioning
 
-The MCP Registry's [server.schema.json](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json) caps `server.json`'s `description` at **100 characters**. Values over that fail `mcp-publisher publish` with HTTP 422 (`validation failed: expected length <= 100, location: body.description`). The other description fields (`manifest.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) have no published length constraint and can stay longer.
-
-Sanity-check before committing a description change:
-
-```bash
-jq -r '.description | length' server.json
-```
-
-## Versioning
-
-Version appears in SEVEN places — all must match:
-
-1. `package.json` → `"version"`
-2. `package-lock.json` → bumped automatically by `npm version patch`
-3. `src/index.ts` → `McpServer({ name, version: 'x.y.z' })`
-4. `manifest.json` → `"version"`
-5. `server.json` → `"version"` and `packages[].version` (two entries)
-6. `.claude-plugin/plugin.json` → `"version"`
-7. `.claude-plugin/marketplace.json` → outer `metadata.version` and `plugins[].version`
-
-### Important
-
-Do NOT manually bump versions or create tags unless the user explicitly asks. Versioning is handled by **release-please** (`.github/workflows/release-please.yml`). `release-please-config.json` registers all of the files above as `extra-files`, so a single release PR bumps them in lockstep.
-
-### Release workflow
-
-Commits land on `main` via PR. release-please (`.github/workflows/release-please.yml`) opens or updates a `chore(main): release X.Y.Z` PR whenever Conventional-Commit messages (`feat:`, `fix:`, etc.) accumulate. Merging the release PR creates the tag and a GitHub Release; the `publish` job then packs a `.mcpb` bundle (`npx @anthropic-ai/mcpb pack`) and `.skill` zip, runs `npm publish --provenance`, and publishes to the MCP Registry via `mcp-publisher` (OIDC).
+The fleet rules (server.json's 100-char description cap, the version-bearing files release-please bumps, never hand-bumping a version or creating a tag) live in [`chrischall/workflows` `docs/fleet-conventions.md`](https://github.com/chrischall/workflows/blob/main/docs/fleet-conventions.md); `tests/packaging.test.ts` checks them. Here the one extra version-bearing file is `src/index.ts` (`x-release-please-version`).
 
 <!-- pr-workflow:v3 -->
 ## Pull requests & release notes
@@ -146,8 +121,8 @@ write-verification, transport archetypes, testing traps) live in
 
 - **ESM + NodeNext**: imports must use `.js` extensions even for `.ts` source files (e.g. `import { SplitwiseClient } from './client.js'`).
 - **Rate limiting**: 429 retries once after 2s (via `createApiClient`'s `retry`), then throws `Rate limited by Splitwise API`. Splitwise rate limits are undocumented.
-- **Deferred config error**: `SplitwiseClient` does **not** throw at startup when `SPLITWISE_API_KEY` is missing/blank/`"undefined"`/`"null"`/unsubstituted `${...}` — it stores the error and re-raises it on the first tool request. This lets the server boot and answer the host's install-time `tools/list` smoke test without a key. A 401 from the API surfaces as `SPLITWISE_API_KEY is invalid or missing`.
-- **Build before run**: `dist/` must exist. `npm run build` runs `tsc` (→ `dist/index.js` + per-file output) and then `esbuild` bundling to `dist/bundle.js` (the mcpb manifest entry point).
+- **Deferred config error**: `SplitwiseClient` does **not** throw at startup when `SPLITWISE_API_KEY` is missing/blank/`"undefined"`/`"null"`/unsubstituted `${...}` — it reads the key through `deferredEnv`, stores the error, and re-raises it (a `no_credential` `McpToolError` whose hint says where to get a key) on the first tool request. This lets the server boot and answer the host's install-time `tools/list` smoke test without a key. A 401 from the API surfaces as `SPLITWISE_API_KEY is invalid or missing`.
+- **Build before run**: `dist/` must exist. `npm run build` runs `tsc` (→ `dist/index.js` + per-file output) and then `mcp-utils-bundle` to `dist/bundle.js` (the mcpb manifest entry point).
 - **`cost` as strings**: Splitwise wants decimal strings (`"25.00"`), not numbers — `paid_share`/`owed_share` likewise.
 - **`split_equally` vs `users[]`**: mutually exclusive in `sw_create_expense` / `sw_update_expense`. `buildExpenseBody` throws if both are passed. Custom splits are flattened into `users__N__user_id` / `..._paid_share` / `..._owed_share` keys.
 - **Update replaces the split**: `sw_update_expense` users array must be the FULL participant list — the API replaces, not merges.
@@ -162,5 +137,6 @@ write-verification, transport archetypes, testing traps) live in
 - **`receipt.upload_id`** (hosted): `sw_get_upload_url` signs a PUT for `up/<uuid>/<name>` under `MCP_BLOB_BASE_URL` with `MCP_BLOB_SIGNING_KEY` (both injected by mcp-host; absent on stdio, where the tool explains the alternatives). `loadReceipt` reads it back with a signed GET via `fetchAsset` (anonymous — not a Splitwise host). Only keys matching `UPLOAD_ID_PATTERN` are readable.
 - **An upload is single use — deleted once Splitwise has it.** A receipt is financial and personal, so the blob-store copy must not sit there until the retention prune. `LoadedReceipt.uploadId` carries the key from `plan` to `execute`, and `sendExpenseWrite` calls `releaseUpload` only after `verifyReceiptStored` passed. Because the delete lives in `execute`, a direct call, `sw_confirm` and `sw_batch` all clean up, and phase 1 (the preview) never does — the user may still decline. A failed write, or a 200 that dropped the file, keeps the upload so the same `upload_id` can be retried. `releaseUpload` never throws: the expense already exists and an error would invite a duplicate, so the reply carries `upload_deleted: true`, or `false` plus `upload_delete_error` (a 404 on delete counts as deleted — e.g. one upload used by two ops in a batch). It is not `BlobStore.consume`: the read (before the gate) and the write (after it) are separate phases, possibly separate calls. Minting stays hand-rolled rather than `mintUploadSlot`, whose `uploads/<uuid>/<base64url name>` key and camelCase fields would break `UPLOAD_ID_PATTERN` and the `upload_id`/`upload_url` contract callers and the skill use.
 - **`receipt.path` is sandboxed**: it reads nothing unless `SPLITWISE_INPUT_DIR` is set (a hosted runner never sets it, so a caller can't make the server upload its own files). Dir and target are both `realpath`-resolved and the target must stay inside; the bytes are read from the handle that was `stat`ed.
-- **`manifest.json` tool list**: nothing generates it. `tests/index.test.ts` asserts it matches the registered tools — add new tools in both places.
+- **`manifest.json` tool list**: nothing generates it. `tests/index.test.ts` (`checkManifestRoster`) asserts it matches the registered tools — add new tools in both places.
+- **The `.mcpb` is an allowlist**: there is no `.mcpbignore`, so `mcp-publish` packs `manifest.json`, `package.json`, `dist/bundle.js` and `LICENSE`. The bundle is self-contained (the boot suite runs it without `node_modules`); anything else it ever needs at runtime goes in the manifest's `mcpb_include`.
 - **Plugin files**: `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` are for Claude Code plugin distribution — not part of the MCP runtime.

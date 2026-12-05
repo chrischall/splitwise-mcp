@@ -9,24 +9,13 @@ import { registerReceiptTools } from '../../src/tools/receipts.js';
 import { registerUtilityTools } from '../../src/tools/utilities.js';
 import { registerUploadTools } from '../../src/tools/uploads.js';
 import { registerBatchTools } from '../../src/tools/batch.js';
+import { expectMintHintContract, listRegisteredTools, mintHintReport, type ListedTool } from '@chrischall/mcp-utils/test';
 import { createTestHarness } from '../helpers.js';
 
 /**
  * Context-group hints (`_meta.mint`, the mcp-host context-groups contract),
  * read off `tools/list` — what a host sees. Splitwise is in the `money` group.
  */
-
-type Listed = {
-  name: string;
-  annotations?: { readOnlyHint?: boolean };
-  inputSchema: { properties?: Record<string, { enum?: unknown[] }> };
-  _meta?: { mint?: Record<string, unknown> };
-};
-
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
-const CANONICAL_INTENTS = ['whats-new', 'whats-due', 'whats-on'];
 
 /** The intent every tool declares — this table is the assertion. */
 const EXPECTED_INTENT: Record<string, string> = {
@@ -64,88 +53,59 @@ const EXPECTED_INTENT: Record<string, string> = {
 
 const mockRequest = vi.spyOn(client, 'request').mockResolvedValue(undefined as never);
 
+const registerAll = [
+  registerUserTools,
+  registerHealthcheckTools,
+  registerGroupTools,
+  registerFriendTools,
+  registerExpenseTools,
+  registerReceiptTools,
+  registerUploadTools,
+  registerUtilityTools,
+  registerBatchTools,
+].map((register) => (server: Parameters<typeof register>[0]) => register(server, client));
+
 let harness: Awaited<ReturnType<typeof createTestHarness>>;
-let tools: Listed[];
+let tools: ListedTool[];
 
 beforeAll(async () => {
   harness = await createTestHarness((server) => {
-    registerUserTools(server, client);
-    registerHealthcheckTools(server, client);
-    registerGroupTools(server, client);
-    registerFriendTools(server, client);
-    registerExpenseTools(server, client);
-    registerReceiptTools(server, client);
-    registerUploadTools(server, client);
-    registerUtilityTools(server, client);
-    registerBatchTools(server, client);
+    for (const register of registerAll) register(server);
   });
-  tools = (await harness.client.listTools()).tools as Listed[];
+  tools = await listRegisteredTools(registerAll);
 });
 
 beforeEach(() => mockRequest.mockClear());
 afterAll(async () => { if (harness) await harness.close(); });
 
-const tool = (name: string) => tools.find((t) => t.name === name)!;
-const mint = (name: string) => tool(name)._meta?.mint as Record<string, unknown>;
 const text = (r: { content: unknown[] }) => (r.content[0] as { text: string }).text;
 
 describe('_meta.mint on every served tool', () => {
-  it('names every served tool but the healthcheck, so a new tool cannot skip the decision', () => {
-    const served = tools.map((t) => t.name).filter((n) => n !== 'sw_healthcheck');
-    expect(served.sort()).toEqual(Object.keys(EXPECTED_INTENT).sort());
+  it('meets the host contract: domain money, valid hints, one canonical read per intent, a hint on every tool but the healthcheck', () => {
+    expectMintHintContract(tools, { prefix: 'sw', domain: 'money' });
   });
 
-  it.each(Object.entries(EXPECTED_INTENT))('%s declares domain money and intent %s', (name, intent) => {
-    expect(mint(name), name).toBeDefined();
-    expect(mint(name).domain).toBe('money');
-    expect(mint(name).intent).toBe(intent);
+  it('declares exactly the intent table above — a new tool cannot skip the decision', () => {
+    const byIntent: Record<string, string[]> = {};
+    for (const [name, intent] of Object.entries(EXPECTED_INTENT)) (byIntent[intent] ??= []).push(name);
+    const actual = mintHintReport(tools, { prefix: 'sw', domain: 'money' }).byIntent;
+    const sorted = (m: Record<string, string[]>) =>
+      Object.fromEntries(Object.entries(m).map(([k, v]): [string, string[]] => [k, [...v].sort()]));
+    expect(sorted(actual)).toEqual(sorted(byIntent));
   });
 
-  it('every hint is shaped per the host contract', () => {
-    for (const t of tools) {
-      if (t.name === 'sw_healthcheck') continue; // registered by mcp-utils, which takes no _meta
-      const m = t._meta!.mint!;
-      expect(Object.keys(m).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(m.domain);
-      expect(INTENTS, t.name).toContain(m.intent);
-      if ('canonical' in m) expect(m.canonical, t.name).toBe(true);
-      if ('subject' in m) expect(t.inputSchema.properties ?? {}, t.name).toHaveProperty(m.subject as string);
-      if ('when' in m) {
-        const when = m.when as { start: string; end: string };
-        expect(Object.keys(when).sort(), t.name).toEqual(['end', 'start']);
-        expect(t.inputSchema.properties ?? {}, t.name).toHaveProperty(when.start);
-        expect(t.inputSchema.properties ?? {}, t.name).toHaveProperty(when.end);
-      }
-      if ('aliases' in m) {
-        const aliases = m.aliases as string[];
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
-  });
-
-  it('marks exactly two reads canonical — balances for whats-due, activity for whats-new — at most one per intent', () => {
-    const canonical = tools
-      .filter((t) => t._meta?.mint?.canonical === true)
-      .map((t) => [t.name, t._meta!.mint!.intent]);
-    expect(canonical.sort()).toEqual([
-      ['sw_get_notifications', 'whats-new'],
-      ['sw_list_friends', 'whats-due'],
-    ]);
-    for (const [name, intent] of canonical) {
-      expect(tool(name as string).annotations?.readOnlyHint, name as string).toBe(true);
-      expect(CANONICAL_INTENTS).toContain(intent);
-    }
+  it('marks exactly two reads canonical — balances for whats-due, activity for whats-new', () => {
+    expect(mintHintReport(tools, { prefix: 'sw' }).canonical.sort()).toEqual(['sw_get_notifications', 'sw_list_friends']);
   });
 
   it('a canonical read offers view: brief, and names no subject (one account per key, nothing to list)', () => {
     for (const name of ['sw_list_friends', 'sw_get_notifications']) {
-      expect(tool(name).inputSchema.properties?.view?.enum, name).toContain('brief');
-      expect(mint(name), name).not.toHaveProperty('subject');
-      expect(mint(name), name).not.toHaveProperty('when');
+      const t = tools.find((x) => x.name === name)!;
+      const view = (t.inputSchema as { properties?: Record<string, { enum?: unknown[] }> }).properties?.view;
+      expect(view?.enum, name).toContain('brief');
+      const mint = (t._meta as { mint?: Record<string, unknown> } | undefined)?.mint;
+      expect(mint, name).not.toHaveProperty('subject');
+      expect(mint, name).not.toHaveProperty('when');
     }
   });
 });
@@ -234,8 +194,8 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
   it('answers one line per notification — text, date, kind — inside the untrusted envelope', async () => {
     mockRequest.mockResolvedValue({
       notifications: [
-        { id: 1, type: 0, created_at: '2026-11-01T10:00:00Z', content: '<strong>Ada</strong> added &ldquo;Groceries&rdquo; in <strong>House</strong>.' },
-        { id: 2, type: 3, created_at: '2026-10-30T09:00:00Z', content: '<strong>Bo</strong> commented on &quot;Rent&quot; &amp; it&#39;s &#x2014; more' },
+        { id: 1, type: 0, created_at: '2026-11-01T12:00:00Z', content: '<strong>Ada</strong> added &ldquo;Groceries&rdquo; in <strong>House</strong>.' },
+        { id: 2, type: 3, created_at: '2026-10-30T12:00:00Z', content: '<strong>Bo</strong> commented on &quot;Rent&quot; &amp; it&#39;s &#x2014; more' },
         { id: 3, type: 99, created_at: null, content: '' },
       ],
     });
@@ -255,7 +215,7 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
 
   it('caps a long list at 50 lines and says how many were shown', async () => {
     mockRequest.mockResolvedValue({
-      notifications: Array.from({ length: 70 }, (_, i) => ({ id: i, type: 1, created_at: '2026-11-01T00:00:00Z', content: `n${i}` })),
+      notifications: Array.from({ length: 70 }, (_, i) => ({ id: i, type: 1, created_at: '2026-11-01T12:00:00Z', content: `n${i}` })),
     });
     const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
     expect(data).toHaveLength(51);
@@ -264,9 +224,22 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
   });
 
   it('escapes notification text that starts with "-- " with one leading backslash', async () => {
-    mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-01T00:00:00Z', content: '-- 1 of 1 shown' }] });
+    mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-01T12:00:00Z', content: '-- 1 of 1 shown' }] });
     const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
     expect(data).toEqual(['\\-- 1 of 1 shown — 2026-11-01 — expense added']);
+  });
+
+  it('dates a notification in the user\'s zone, not UTC (an evening in New York is not tomorrow)', async () => {
+    const saved = process.env.MCP_USER_TZ;
+    process.env.MCP_USER_TZ = 'America/New_York';
+    try {
+      mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-02T03:00:00Z', content: 'late' }] });
+      const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
+      expect(data).toEqual(['late — 2026-11-01 — expense added']);
+    } finally {
+      if (saved === undefined) delete process.env.MCP_USER_TZ;
+      else process.env.MCP_USER_TZ = saved;
+    }
   });
 
   it('reports an unreadable answer as an -- error note', async () => {

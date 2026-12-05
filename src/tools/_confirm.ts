@@ -1,15 +1,14 @@
 import type { ServerContext } from '@modelcontextprotocol/server';
 import {
+  CONFIRM_FLOW_SENTENCE,
   confirmationFromEnv,
   confirmTokenParam,
   requireConfirmationWithFallback,
 } from '@chrischall/mcp-utils';
 
-export { confirmTokenParam };
-
-/** The sentence every gated tool's description ends with. */
-export const CONFIRM_NOTE =
-  'Asks the user to confirm first: a confirmation prompt where the client supports one; otherwise the first call returns a preview and a confirmToken, and only a repeat call with that token proceeds (see MCP_CONFIRM_MODE).';
+// The fleet sentence every gated tool's description ends with — the same one
+// `defineWrite` appends, so hand-registered and registrar-built writes read alike.
+export { CONFIRM_FLOW_SENTENCE, confirmTokenParam };
 
 export interface WriteGate {
   /** The tool name the token is bound to. */

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { CONFIRM_FLOW_SENTENCE } from '@chrischall/mcp-utils';
+import { CONFIRM_ENV_KEYS, ELICIT_ACCEPT, ELICIT_DECLINE, restoreEnvAfterEach } from '@chrischall/mcp-utils/test';
 import { client } from '../../src/client.js';
 import { registerExpenseTools } from '../../src/tools/expenses.js';
 import { registerFriendTools } from '../../src/tools/friends.js';
@@ -22,24 +24,19 @@ function registerAll(server: McpServer): void {
   registerUtilityTools(server, client);
 }
 
-const ENV_KEYS = ['MCP_CONFIRM_MODE', 'MCP_CONFIRM_TTL_SECONDS', 'MCP_CONFIRM_SECRET'] as const;
-const savedEnv: Record<string, string | undefined> = {};
-for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
+// Saves the MCP_CONFIRM_* variables now and restores them after every test.
+restoreEnvAfterEach();
 
 let harness: Awaited<ReturnType<typeof createTestHarness>> | undefined;
 
 beforeEach(() => {
   mockRequest.mockClear();
-  for (const k of ENV_KEYS) delete process.env[k];
+  for (const k of CONFIRM_ENV_KEYS) delete process.env[k];
 });
 
 afterEach(async () => {
   if (harness) await harness.close();
   harness = undefined;
-  for (const k of ENV_KEYS) {
-    if (savedEnv[k] === undefined) delete process.env[k];
-    else process.env[k] = savedEnv[k];
-  }
 });
 
 afterAll(() => mockRequest.mockRestore());
@@ -174,7 +171,7 @@ describe('every write is gated (client without elicitation → token flow)', () 
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       expect(props, tool).toContain('confirmToken');
       expect(props, tool).not.toContain('confirm');
-      expect(t.description, tool).toContain('MCP_CONFIRM_MODE');
+      expect(t.description, tool).toContain(CONFIRM_FLOW_SENTENCE);
       expect(t.description, tool).not.toContain('confirm:true');
     }
   });
@@ -224,7 +221,7 @@ describe('token refusals', () => {
 
 describe('clients that can show a confirmation prompt', () => {
   it('writes when the user accepts the prompt', async () => {
-    const elicitation = vi.fn(async () => ({ action: 'accept' as const, content: { confirmed: true } }));
+    const elicitation = vi.fn(ELICIT_ACCEPT.elicitation!);
     harness = await createTestHarness(registerAll, { elicitation });
     const result = await harness.callTool('sw_delete_friend', { id: 7 });
     expect(elicitation).toHaveBeenCalled();
@@ -234,9 +231,7 @@ describe('clients that can show a confirmation prompt', () => {
   });
 
   it('does not write when the user declines the prompt', async () => {
-    harness = await createTestHarness(registerAll, {
-      elicitation: async () => ({ action: 'decline' as const }),
-    });
+    harness = await createTestHarness(registerAll, ELICIT_DECLINE);
     const result = await harness.callTool('sw_delete_friend', { id: 7 });
     expect(parseToolResult<{ confirmed: boolean }>(result).confirmed).toBe(false);
     expect(writes(mockRequest)).toBe(0);

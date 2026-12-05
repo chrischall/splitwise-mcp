@@ -3,7 +3,7 @@ import { PERSON_VIEW_NOTE, SW_VIEWS, viewFriends } from '../project.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { minifiedResult, pruneUndefined, resolveView } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
-import { CONFIRM_NOTE, confirmTokenParam, confirmWrite } from './_confirm.js';
+import { CONFIRM_FLOW_SENTENCE, confirmTokenParam, confirmWrite } from './_confirm.js';
 import { moneyMeta } from './hints.js';
 import { friendsBrief } from './_brief.js';
 
@@ -36,7 +36,7 @@ export function registerFriendTools(server: McpServer, client: SplitwiseClient):
     'sw_create_friend',
     {
       description:
-        `Add a Splitwise friend by email (sends them an invite). ${CONFIRM_NOTE}`,
+        `Add a Splitwise friend by email (sends them an invite). ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({
@@ -70,7 +70,7 @@ export function registerFriendTools(server: McpServer, client: SplitwiseClient):
     'sw_delete_friend',
     {
       description:
-        `Remove a Splitwise friendship by user id. ${CONFIRM_NOTE}`,
+        `Remove a Splitwise friendship by user id. ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({

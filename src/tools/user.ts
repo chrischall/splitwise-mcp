@@ -3,7 +3,7 @@ import { PERSON_VIEW_NOTE, SW_VIEWS, viewUser } from '../project.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { minifiedResult, pruneUndefined, resolveView, viewParam } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
-import { CONFIRM_NOTE, confirmTokenParam, confirmWrite } from './_confirm.js';
+import { CONFIRM_FLOW_SENTENCE, confirmTokenParam, confirmWrite } from './_confirm.js';
 import { moneyMeta } from './hints.js';
 
 export function registerUserTools(server: McpServer, client: SplitwiseClient): void {
@@ -46,7 +46,7 @@ export function registerUserTools(server: McpServer, client: SplitwiseClient): v
     'sw_update_user',
     {
       description:
-        "Update the current user's profile fields: name, locale and default currency. id must be the current user's id. The login email and password are deliberately not settable here — account credentials are changed in the Splitwise app, not by an assistant. " + CONFIRM_NOTE,
+        "Update the current user's profile fields: name, locale and default currency. id must be the current user's id. The login email and password are deliberately not settable here — account credentials are changed in the Splitwise app, not by an assistant. " + CONFIRM_FLOW_SENTENCE,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       // No `email` / `password`: changing the login email is an account

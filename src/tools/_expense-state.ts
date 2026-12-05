@@ -1,16 +1,13 @@
-import { ApiError } from '@chrischall/mcp-utils';
+import { ApiError, asRecord, type JsonRecord } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
 import { nameOf } from '../project.js';
 
-type Dict = Record<string, unknown>;
-
-const asDict = (v: unknown): Dict | undefined =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : undefined;
+type Dict = JsonRecord;
 
 /** The expense from a `GET /get_expense/{id}` response, or undefined when it has none. */
 export async function readExpense(client: SplitwiseClient, id: number): Promise<Dict | undefined> {
   const data = await client.request<unknown>('GET', `/get_expense/${id}`);
-  return asDict(asDict(data)?.expense);
+  return asRecord(asRecord(data)?.expense);
 }
 
 /**
@@ -23,15 +20,15 @@ export function postState(expense: Dict): Dict {
   return {
     id: expense.id,
     deleted_at: expense.deleted_at ?? null,
-    deleted_by: expense.deleted_at ? (nameOf(asDict(expense.deleted_by)) ?? null) : null,
+    deleted_by: expense.deleted_at ? (nameOf(asRecord(expense.deleted_by)) ?? null) : null,
     updated_at: expense.updated_at ?? null,
-    updated_by: nameOf(asDict(expense.updated_by)) ?? null,
+    updated_by: nameOf(asRecord(expense.updated_by)) ?? null,
   };
 }
 
 /** "by Sam Doe at 2026-10-02T09:15:00Z", from whatever of the two Splitwise reported. */
 function deletedBy(expense: Dict): string {
-  const who = nameOf(asDict(expense.deleted_by)) ?? 'unknown';
+  const who = nameOf(asRecord(expense.deleted_by)) ?? 'unknown';
   return `by ${who} at ${String(expense.deleted_at)}`;
 }
 
@@ -73,8 +70,8 @@ export async function explainForbidden<T>(client: SplitwiseClient, id: number, w
 
 /** The response of a create/update with `post_state` lifted to the top, from the expense it returned. */
 export function withPostState(data: unknown): unknown {
-  const box = asDict(data);
-  const expense = asDict((box?.expenses as unknown[] | undefined)?.[0]);
+  const box = asRecord(data);
+  const expense = asRecord((box?.expenses as unknown[] | undefined)?.[0]);
   if (!box || !expense) return data;
   return { post_state: postState(expense), ...box };
 }
@@ -86,7 +83,7 @@ export function withPostState(data: unknown): unknown {
 export async function verifyRestored(client: SplitwiseClient, id: number, data: unknown): Promise<Dict> {
   const expense = await readExpense(client, id);
   if (!expense) {
-    return { ...(asDict(data) ?? {}), post_state: null, note: `Could not re-read expense ${id} to confirm the restore` };
+    return { ...(asRecord(data) ?? {}), post_state: null, note: `Could not re-read expense ${id} to confirm the restore` };
   }
   if (expense.deleted_at) {
     throw new Error(
@@ -94,5 +91,5 @@ export async function verifyRestored(client: SplitwiseClient, id: number, data: 
         'Another group member may have deleted it again — read its comments (sw_get_comments) before restoring it a second time.',
     );
   }
-  return { ...(asDict(data) ?? {}), post_state: postState(expense) };
+  return { ...(asRecord(data) ?? {}), post_state: postState(expense) };
 }
