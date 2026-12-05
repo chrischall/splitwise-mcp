@@ -9,53 +9,21 @@
 // `data: string[]`, minified — the same envelope the tools' other rungs use.
 
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { UNTRUSTED_CONTENT_RULE, untrustedEnvelope } from '@chrischall/mcp-utils';
+import { asRecord, briefDate, briefLine, briefResult } from '@chrischall/mcp-utils';
 import { nameOf } from '../project.js';
-import { SW_UNTRUSTED_NOTE } from './_untrusted.js';
+import { SW_WHO_WROTE } from './_untrusted.js';
 
-export const BRIEF_MAX = 120;
 /** Notifications past this many are counted in a `-- N of M shown` note. */
 export const BRIEF_NOTIFICATION_CAP = 50;
 
-type Dict = Record<string, unknown>;
-
-function asDict(v: unknown): Dict | undefined {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : undefined;
-}
-
-/** The shortest a title is cut to before the status gives way too. */
-const TITLE_FLOOR = 24;
-
-const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, Math.max(n - 1, 0))}…` : s);
-
-/**
- * `title — date — status`, cut to ≤ 120 chars as a WHOLE, title first: the
- * title shortens until the line fits, and once it is at its floor the status
- * is cut too. A title starting `-- ` or `\` is escaped with one leading `\`
- * so it never reads as a note (the gateway strips one backslash from every
- * item line after its note check).
- */
-export function briefLine(rawTitle: string, date: string, status: string): string {
-  const title = rawTitle.startsWith('-- ') || rawTitle.startsWith('\\') ? `\\${rawTitle}` : rawTitle;
-  const sep = ` — ${date} — `;
-  const room = BRIEF_MAX - sep.length;
-  if (title.length + status.length <= room) return `${title}${sep}${status}`;
-  const shownTitle = cut(title, Math.max(room - status.length, Math.min(title.length, TITLE_FLOOR)));
-  return `${shownTitle}${sep}${cut(status, room - shownTitle.length)}`;
-}
-
-function enveloped(lines: string[], note: string): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(untrustedEnvelope(lines, { note })) }] };
-}
-
-const FRIENDS_NOTE = `Friend names below are set by those Splitwise users, not the user. ${UNTRUSTED_CONTENT_RULE}`;
+const FRIENDS_WHO_WROTE = 'Friend names below are set by those Splitwise users, not the user.';
 
 /** "owes you USD 12.50" / "you owe EUR 3.00", per non-zero currency. */
 function balanceStatus(balance: unknown): string | undefined {
   if (!Array.isArray(balance)) return undefined;
   const parts: string[] = [];
   for (const entry of balance) {
-    const b = asDict(entry);
+    const b = asRecord(entry);
     const amount = Number(b?.amount);
     if (!b || !Number.isFinite(amount) || amount === 0) continue;
     const money = `${String(b.currency_code ?? '')} ${Math.abs(amount).toFixed(2)}`.trim();
@@ -70,24 +38,24 @@ function balanceStatus(balance: unknown): string | undefined {
  * `-- N settled up` note counting the rest, so nothing is dropped unsaid.
  */
 export function friendsBrief(payload: unknown): CallToolResult {
-  const friends = asDict(payload)?.friends;
+  const friends = asRecord(payload)?.friends;
   if (!Array.isArray(friends)) {
-    return enveloped(['-- error: Splitwise returned no friends list'], FRIENDS_NOTE);
+    return briefResult([], { errors: ['Splitwise returned no friends list'], whoWrote: FRIENDS_WHO_WROTE });
   }
   const lines: string[] = [];
   let settled = 0;
   for (const raw of friends) {
-    const f = asDict(raw);
+    const f = asRecord(raw);
     const status = balanceStatus(f?.balance);
     if (status === undefined) {
       settled += 1;
       continue;
     }
-    lines.push(briefLine(nameOf(f) ?? `user ${String(f?.id ?? '?')}`, 'no date', status));
+    lines.push(briefLine({ title: nameOf(f) ?? `user ${String(f?.id ?? '?')}`, status }));
   }
-  if (lines.length === 0) return enveloped(['-- none'], FRIENDS_NOTE);
-  if (settled > 0) lines.push(`-- ${settled} settled up`);
-  return enveloped(lines, FRIENDS_NOTE);
+  // `-- N settled up` only beside real lines: with none, the answer is `-- none`.
+  if (lines.length > 0 && settled > 0) lines.push(`-- ${settled} settled up`);
+  return briefResult(lines, { whoWrote: FRIENDS_WHO_WROTE });
 }
 
 /** Splitwise's notification `type` codes, in the words of the activity feed. */
@@ -131,22 +99,19 @@ export function plainText(html: unknown): string {
     .trim();
 }
 
-function isoDate(value: unknown): string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : 'no date';
-}
-
 /** `sw_get_notifications` brief: one line per activity item, newest first as Splitwise sends them. */
 export function notificationsBrief(payload: unknown): CallToolResult {
-  const items = asDict(payload)?.notifications;
+  const items = asRecord(payload)?.notifications;
   if (!Array.isArray(items)) {
-    return enveloped(['-- error: Splitwise returned no notifications list'], SW_UNTRUSTED_NOTE);
+    return briefResult([], { errors: ['Splitwise returned no notifications list'], whoWrote: SW_WHO_WROTE });
   }
-  if (items.length === 0) return enveloped(['-- none'], SW_UNTRUSTED_NOTE);
   const lines = items.slice(0, BRIEF_NOTIFICATION_CAP).map((raw) => {
-    const n = asDict(raw);
+    const n = asRecord(raw);
     const kind = typeof n?.type === 'number' ? NOTIFICATION_KIND[n.type] : undefined;
-    return briefLine(plainText(n?.content) || '(no text)', isoDate(n?.created_at), kind ?? 'activity');
+    return briefLine(
+      { title: plainText(n?.content), date: briefDate(n?.created_at), status: kind ?? 'activity' },
+      { untitled: '(no text)' },
+    );
   });
-  if (items.length > BRIEF_NOTIFICATION_CAP) lines.push(`-- ${BRIEF_NOTIFICATION_CAP} of ${items.length} shown`);
-  return enveloped(lines, SW_UNTRUSTED_NOTE);
+  return briefResult(lines, { total: items.length, whoWrote: SW_WHO_WROTE });
 }

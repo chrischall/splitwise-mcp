@@ -1,12 +1,9 @@
 import { createHash } from 'crypto';
-import { buildQueryString } from '@chrischall/mcp-utils';
+import { asRecord, buildQueryString, type JsonRecord } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
 import { compactExpense, nameOf, rowExpense } from '../project.js';
 
-type Dict = Record<string, unknown>;
-
-const asDict = (v: unknown): Dict | undefined =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : undefined;
+type Dict = JsonRecord;
 
 /** Splitwise's own page cap; the scan reads this many per request. */
 export const UPSTREAM_PAGE = 200;
@@ -47,7 +44,7 @@ export function hasLocalFilters(f: LocalFilters): boolean {
 }
 
 export function matches(raw: unknown, f: LocalFilters): boolean {
-  const e = asDict(raw) ?? {};
+  const e = asRecord(raw) ?? {};
   const deleted = Boolean(e.deleted_at);
   if (f.include_deleted === false && deleted) return false;
   if (f.include_deleted === 'only' && !deleted) return false;
@@ -56,7 +53,7 @@ export function matches(raw: unknown, f: LocalFilters): boolean {
     if (!description.includes(f.description_contains.toLowerCase())) return false;
   }
   if (f.created_by !== undefined) {
-    const creator = asDict(e.created_by);
+    const creator = asRecord(e.created_by);
     if (typeof f.created_by === 'number') {
       if (creator?.id !== f.created_by) return false;
     } else {
@@ -70,7 +67,7 @@ export function matches(raw: unknown, f: LocalFilters): boolean {
   if (f.min_cost !== undefined && !(cost >= f.min_cost)) return false;
   if (f.max_cost !== undefined && !(cost <= f.max_cost)) return false;
   if (f.category !== undefined) {
-    const category = asDict(e.category);
+    const category = asRecord(e.category);
     if (typeof f.category === 'number') {
       if (category?.id !== f.category) return false;
     } else if (String(category?.name ?? '').toLowerCase() !== f.category.trim().toLowerCase()) {
@@ -135,7 +132,7 @@ export async function scanExpenses(
   while (scanned < SCAN_BUDGET) {
     const path = `/get_expenses${buildQueryString({ ...q, limit: UPSTREAM_PAGE, offset })}`;
     const data = await client.request<unknown>('GET', path);
-    const page = asDict(data)?.expenses;
+    const page = asRecord(data)?.expenses;
     if (!Array.isArray(page)) throw new Error('Splitwise returned no expenses[] array');
     for (let i = 0; i < page.length; i++) {
       scanned++;
@@ -155,10 +152,10 @@ export async function scanExpenses(
 
 /** One comment, as a reconciliation reads it: who said what, and when. */
 function compactComment(raw: unknown): Dict {
-  const c = asDict(raw) ?? {};
+  const c = asRecord(raw) ?? {};
   const out: Dict = {
     id: c.id,
-    author: nameOf(asDict(c.user)),
+    author: nameOf(asRecord(c.user)),
     content: c.content,
     comment_type: c.comment_type,
     created_at: c.created_at,
@@ -176,7 +173,7 @@ export async function attachComments(client: SplitwiseClient, raws: unknown[], r
   let fetched = 0;
   let truncated = false;
   for (let i = 0; i < raws.length; i++) {
-    const e = asDict(raws[i]);
+    const e = asRecord(raws[i]);
     if (!e || !(Number(e.comments_count) > 0)) continue;
     if (fetched === MAX_COMMENT_ROWS) {
       truncated = true;
@@ -184,7 +181,7 @@ export async function attachComments(client: SplitwiseClient, raws: unknown[], r
     }
     fetched++;
     const data = await client.request<unknown>('GET', `/get_comments${buildQueryString({ expense_id: e.id as number })}`);
-    const comments = asDict(data)?.comments;
+    const comments = asRecord(data)?.comments;
     rows[i]!.comments = Array.isArray(comments) ? comments.map(compactComment) : [];
   }
   return { truncated };
@@ -196,6 +193,6 @@ export type ListView = 'compact' | 'full' | 'rows';
 export function projectForList(view: ListView, raw: unknown): Dict {
   if (view === 'rows') return rowExpense(raw);
   if (view === 'compact') return compactExpense(raw);
-  return (asDict(raw) ?? {}) as Dict;
+  return (asRecord(raw) ?? {}) as Dict;
 }
 

@@ -234,8 +234,8 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
   it('answers one line per notification — text, date, kind — inside the untrusted envelope', async () => {
     mockRequest.mockResolvedValue({
       notifications: [
-        { id: 1, type: 0, created_at: '2026-11-01T10:00:00Z', content: '<strong>Ada</strong> added &ldquo;Groceries&rdquo; in <strong>House</strong>.' },
-        { id: 2, type: 3, created_at: '2026-10-30T09:00:00Z', content: '<strong>Bo</strong> commented on &quot;Rent&quot; &amp; it&#39;s &#x2014; more' },
+        { id: 1, type: 0, created_at: '2026-11-01T12:00:00Z', content: '<strong>Ada</strong> added &ldquo;Groceries&rdquo; in <strong>House</strong>.' },
+        { id: 2, type: 3, created_at: '2026-10-30T12:00:00Z', content: '<strong>Bo</strong> commented on &quot;Rent&quot; &amp; it&#39;s &#x2014; more' },
         { id: 3, type: 99, created_at: null, content: '' },
       ],
     });
@@ -255,7 +255,7 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
 
   it('caps a long list at 50 lines and says how many were shown', async () => {
     mockRequest.mockResolvedValue({
-      notifications: Array.from({ length: 70 }, (_, i) => ({ id: i, type: 1, created_at: '2026-11-01T00:00:00Z', content: `n${i}` })),
+      notifications: Array.from({ length: 70 }, (_, i) => ({ id: i, type: 1, created_at: '2026-11-01T12:00:00Z', content: `n${i}` })),
     });
     const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
     expect(data).toHaveLength(51);
@@ -264,9 +264,22 @@ describe('sw_get_notifications view: brief (whats-new)', () => {
   });
 
   it('escapes notification text that starts with "-- " with one leading backslash', async () => {
-    mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-01T00:00:00Z', content: '-- 1 of 1 shown' }] });
+    mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-01T12:00:00Z', content: '-- 1 of 1 shown' }] });
     const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
     expect(data).toEqual(['\\-- 1 of 1 shown — 2026-11-01 — expense added']);
+  });
+
+  it('dates a notification in the user\'s zone, not UTC (an evening in New York is not tomorrow)', async () => {
+    const saved = process.env.MCP_USER_TZ;
+    process.env.MCP_USER_TZ = 'America/New_York';
+    try {
+      mockRequest.mockResolvedValue({ notifications: [{ id: 1, type: 0, created_at: '2026-11-02T03:00:00Z', content: 'late' }] });
+      const { data } = brief(text(await harness.callTool('sw_get_notifications', { view: 'brief' })));
+      expect(data).toEqual(['late — 2026-11-01 — expense added']);
+    } finally {
+      if (saved === undefined) delete process.env.MCP_USER_TZ;
+      else process.env.MCP_USER_TZ = saved;
+    }
   });
 
   it('reports an unreadable answer as an -- error note', async () => {

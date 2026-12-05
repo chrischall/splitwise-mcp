@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { CONFIRM_FLOW_SENTENCE } from '@chrischall/mcp-utils';
 import { client } from '../../src/client.js';
 import { registerExpenseTools } from '../../src/tools/expenses.js';
 import { registerFriendTools } from '../../src/tools/friends.js';
@@ -174,7 +175,7 @@ describe('every write is gated (client without elicitation → token flow)', () 
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       expect(props, tool).toContain('confirmToken');
       expect(props, tool).not.toContain('confirm');
-      expect(t.description, tool).toContain('MCP_CONFIRM_MODE');
+      expect(t.description, tool).toContain(CONFIRM_FLOW_SENTENCE);
       expect(t.description, tool).not.toContain('confirm:true');
     }
   });

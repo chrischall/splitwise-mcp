@@ -32,6 +32,12 @@ describe('SplitwiseClient', () => {
       await expect(client.request('GET', '/anything')).rejects.toThrow(
         'SPLITWISE_API_KEY environment variable is required',
       );
+      // A typed credential error with the remediation, so the host reports
+      // "no credential" and the model can tell the user where to get a key.
+      await expect(client.request('GET', '/anything')).rejects.toMatchObject({
+        kind: 'no_credential',
+        hint: expect.stringContaining('https://secure.splitwise.com/apps'),
+      });
     } finally {
       process.env.SPLITWISE_API_KEY = orig;
     }

@@ -3,7 +3,7 @@ import { SW_VIEWS, viewGroup, viewGroups } from '../project.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { minifiedResult, pruneUndefined, resolveView, viewParam } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
-import { CONFIRM_NOTE, confirmTokenParam, confirmWrite } from './_confirm.js';
+import { CONFIRM_FLOW_SENTENCE, confirmTokenParam, confirmWrite } from './_confirm.js';
 import { moneyMeta } from './hints.js';
 
 export function registerGroupTools(server: McpServer, client: SplitwiseClient): void {
@@ -48,7 +48,7 @@ export function registerGroupTools(server: McpServer, client: SplitwiseClient): 
   server.registerTool(
     'sw_create_group',
     {
-      description: `Create a new Splitwise group. ${CONFIRM_NOTE}`,
+      description: `Create a new Splitwise group. ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({
@@ -88,7 +88,7 @@ export function registerGroupTools(server: McpServer, client: SplitwiseClient): 
     'sw_add_user_to_group',
     {
       description:
-        `Add a user to a Splitwise group. Provide user_id (preferred, use sw_list_friends to resolve a name) or first_name + last_name + email to invite by email. ${CONFIRM_NOTE}`,
+        `Add a user to a Splitwise group. Provide user_id (preferred, use sw_list_friends to resolve a name) or first_name + last_name + email to invite by email. ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({
@@ -134,7 +134,7 @@ export function registerGroupTools(server: McpServer, client: SplitwiseClient): 
     'sw_remove_user_from_group',
     {
       description:
-        `Remove a user from a Splitwise group. ${CONFIRM_NOTE}`,
+        `Remove a user from a Splitwise group. ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({
@@ -166,7 +166,7 @@ export function registerGroupTools(server: McpServer, client: SplitwiseClient): 
     'sw_delete_group',
     {
       description:
-        `Soft-delete a Splitwise group. ${CONFIRM_NOTE}`,
+        `Soft-delete a Splitwise group. ${CONFIRM_FLOW_SENTENCE}`,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: moneyMeta('change'),
       inputSchema: z.object({
@@ -196,7 +196,7 @@ export function registerGroupTools(server: McpServer, client: SplitwiseClient): 
     'sw_undelete_group',
     {
       description:
-        `Restore a soft-deleted Splitwise group. This puts its charges back on every participant's balance and notifies them, so it is gated like the other writes. ${CONFIRM_NOTE}`,
+        `Restore a soft-deleted Splitwise group. This puts its charges back on every participant's balance and notifies them, so it is gated like the other writes. ${CONFIRM_FLOW_SENTENCE}`,
       // Destructive despite the delete tool being its record-level inverse:
       // the restore notifies every participant, and no later call un-sends that.
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },

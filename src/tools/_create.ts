@@ -1,12 +1,8 @@
-import { buildQueryString } from '@chrischall/mcp-utils';
+import { asArray, asRecord, buildQueryString, type JsonRecord } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
 import { equalSplit, resolveMember, type Member, type UserShare } from './_split.js';
 
-type Dict = Record<string, unknown>;
-
-const asDict = (v: unknown): Dict | undefined =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Dict) : undefined;
-const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+type Dict = JsonRecord;
 
 // ---------------------------------------------------------------- categories
 
@@ -33,11 +29,11 @@ async function loadCategories(client: SplitwiseClient) {
   const list = client.request<unknown>('GET', '/get_categories').then((data) => {
     const subs: Category[] = [];
     const parents = new Map<string, Category[]>();
-    for (const raw of asList(asDict(data)?.categories)) {
-      const parent = asDict(raw);
+    for (const raw of asArray(asRecord(data)?.categories)) {
+      const parent = asRecord(raw);
       if (!parent || typeof parent.name !== 'string') continue;
-      const children = asList(parent.subcategories)
-        .map(asDict)
+      const children = asArray(parent.subcategories)
+        .map(asRecord)
         .filter((c): c is Dict => typeof c?.id === 'number' && typeof c.name === 'string')
         .map((c) => ({ id: c.id as number, name: c.name as string, parent: parent.name as string }));
       subs.push(...children);
@@ -114,14 +110,14 @@ export async function inferCategory(
   let recent: unknown[];
   try {
     const data = await client.request<unknown>('GET', `/get_expenses${buildQueryString({ group_id: groupId, limit: 200 })}`);
-    recent = asList(asDict(data)?.expenses);
+    recent = asArray(asRecord(data)?.expenses);
   } catch {
     return undefined;
   }
   const counts = new Map<number, { name: string; n: number }>();
   for (const raw of recent) {
-    const e = asDict(raw);
-    const category = asDict(e?.category);
+    const e = asRecord(raw);
+    const category = asRecord(e?.category);
     if (!e || typeof e.description !== 'string' || typeof category?.id !== 'number') continue;
     if (String(category.name).toLowerCase() === 'general') continue;
     if (!similarDescriptions(e.description, description)) continue;
@@ -168,13 +164,13 @@ export async function findDuplicates(
   });
   let candidates: unknown[];
   try {
-    candidates = asList(asDict(await client.request<unknown>('GET', `/get_expenses${qs}`))?.expenses);
+    candidates = asArray(asRecord(await client.request<unknown>('GET', `/get_expenses${qs}`))?.expenses);
   } catch {
     return [];
   }
   const cost = Number(input.cost);
   return candidates
-    .map(asDict)
+    .map(asRecord)
     .filter((e): e is Dict => !!e && Number(e.cost) === cost && typeof e.description === 'string' && similarDescriptions(e.description, input.description))
     .map((e) => ({ id: e.id, date: e.date, description: e.description, cost: e.cost, deleted: Boolean(e.deleted_at) }));
 }
@@ -198,8 +194,8 @@ export async function resolveEqualSplit(
       throw new Error('split:"equal" outside a group needs paid_by and split_among as user ids (there are no group members to resolve names against)');
     }
     const data = await client.request<unknown>('GET', `/get_group/${input.group_id}`);
-    members = asList(asDict(asDict(data)?.group)?.members)
-      .map(asDict)
+    members = asArray(asRecord(asRecord(data)?.group)?.members)
+      .map(asRecord)
       .filter((m): m is Dict => typeof m?.id === 'number') as unknown as Member[];
     if (members.length === 0) throw new Error(`Could not read the members of group ${input.group_id}`);
   }

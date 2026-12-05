@@ -11,7 +11,9 @@ import {
  * written by OTHER Splitwise users — a roommate, a co-parent, anyone in a
  * shared group — and this server also exposes writes (fleet-audit #737).
  */
-export const SW_UNTRUSTED_NOTE = `Expense descriptions and notes, comments, notifications and receipt text below are written by other Splitwise users (friends and group members), not the user. ${UNTRUSTED_CONTENT_RULE}`;
+export const SW_WHO_WROTE =
+  'Expense descriptions and notes, comments, notifications and receipt text below are written by other Splitwise users (friends and group members), not the user.';
+export const SW_UNTRUSTED_NOTE = `${SW_WHO_WROTE} ${UNTRUSTED_CONTENT_RULE}`;
 
 export { UNTRUSTED_DESCRIPTION_SUFFIX };
 

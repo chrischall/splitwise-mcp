@@ -2,9 +2,10 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import {
   loadDotenvSafely,
-  requireEnvVar,
+  deferredEnv,
   createApiClient,
   ApiError,
+  McpToolError,
   type ApiClient,
   type RawApiResponse,
 } from '@chrischall/mcp-utils';
@@ -107,25 +108,20 @@ function assertWriteSucceeded(data: unknown): void {
 }
 
 /**
- * SPLITWISE_API_KEY is required on the stdio path — no tool works without it —
- * so it is read with requireEnvVar (which applies readEnvVar's blank /
- * `undefined` / `null` / `${...}` placeholder handling). The throw is swallowed
- * here only so the constructor can defer it to the first tool call, keeping the
- * install-time tools/list probe working on a server that has no key yet.
+ * The missing-key error, raised at the first request rather than at boot (so
+ * the install-time tools/list probe works on a server that has no key yet),
+ * typed `no_credential` and carrying where to get a key.
  */
-function envApiKey(): string | undefined {
-  try {
-    return requireEnvVar('SPLITWISE_API_KEY');
-  } catch {
-    return undefined;
-  }
-}
+const MISSING_KEY = {
+  message: 'SPLITWISE_API_KEY environment variable is required',
+  hint: 'Generate an API key at https://secure.splitwise.com/apps and set SPLITWISE_API_KEY (or reconnect the connector).',
+};
 
 export class SplitwiseClient {
   private readonly apiKey: string | null;
   /** Which source supplied the API key — a LABEL, never the value. */
   private readonly credentialSource: 'injected' | 'env' | null;
-  private readonly configError: Error | null;
+  private readonly configError: McpToolError | null;
   private readonly api: ApiClient;
   /** Per-origin clients for asset hosts, built on first use by `fetchAsset`. */
   private readonly assetClients = new Map<string, ApiClient>();
@@ -144,11 +140,13 @@ export class SplitwiseClient {
    */
   constructor(opts?: { apiKey?: string; baseUrl?: string }) {
     // Injected apiKey (hosted per-user path) takes precedence; otherwise fall
-    // back to the env var. envApiKey trims whitespace and treats
-    // blank/`undefined`/`null`/`${...}` placeholder values as unset — defends
-    // against MCP hosts that pass .mcp.json env blocks through unexpanded.
+    // back to the env var, read through deferredEnv: it trims whitespace and
+    // treats blank/`undefined`/`null`/`${...}` placeholder values as unset —
+    // defends against MCP hosts that pass .mcp.json env blocks through
+    // unexpanded.
     const injected = opts?.apiKey;
-    const key = injected ?? envApiKey();
+    const env = injected === undefined ? deferredEnv('SPLITWISE_API_KEY', MISSING_KEY) : null;
+    const key = injected ?? env?.value;
     // Which source supplied it, for `sw_healthcheck`. Derived from the SAME
     // `key` and `injected` bindings the resolution above uses, so the two
     // cannot disagree. An earlier version re-tested `opts?.apiKey` for
@@ -159,7 +157,9 @@ export class SplitwiseClient {
     this.credentialSource = !key ? null : injected !== undefined ? 'injected' : 'env';
     if (!key) {
       this.apiKey = null;
-      this.configError = new Error('SPLITWISE_API_KEY environment variable is required');
+      // An injected blank key has no env error to reuse; build the same one.
+      this.configError =
+        env?.error ?? new McpToolError(MISSING_KEY.message, { kind: 'no_credential', hint: MISSING_KEY.hint });
     } else {
       this.apiKey = key;
       this.configError = null;
