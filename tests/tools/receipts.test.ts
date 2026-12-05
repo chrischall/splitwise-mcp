@@ -76,7 +76,7 @@ function jsonResponse(data: unknown) {
 
 /** A binary response as `fetchRaw` consumes it (headers + streamed body). */
 function binaryResponse(bytes: Uint8Array, contentType?: string) {
-  return new Response(bytes, {
+  return new Response(bytes as Uint8Array<ArrayBuffer>, {
     status: 200,
     headers: contentType ? { 'content-type': contentType } : {},
   });

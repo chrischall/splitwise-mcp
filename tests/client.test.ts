@@ -22,7 +22,9 @@ describe('SplitwiseClient', () => {
   });
 
   it('defers the missing-key error until request time (constructor must not throw)', async () => {
-    const { SplitwiseClient: Client } = await import('../src/client.js?no-key');
+    // A fresh module instance (the query string defeats the module cache).
+    const fresh = '../src/client.js?no-key';
+    const { SplitwiseClient: Client } = (await import(fresh)) as typeof import('../src/client.js');
     // Constructor stays silent so the server can boot and respond to the
     // host's install-time smoke test before the user has filled in env vars.
     const orig = process.env.SPLITWISE_API_KEY;
