@@ -3,7 +3,7 @@
 // lives in one place. Kept as a local re-export so existing test imports
 // (`../helpers.js`) continue to resolve unchanged.
 import { expect } from 'vitest';
-import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { confirmPreview, createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 
 export { createTestHarness, parseToolResult };
@@ -35,11 +35,8 @@ export async function confirmedCall(
   args: Record<string, unknown>,
 ): Promise<{ phase1: ConfirmationRequired; result: CallToolResult }> {
   const before = writes(write);
-  const first = await harness.callTool(name, args);
-  expect(first.isError).toBeFalsy();
-  const phase1 = parseToolResult<ConfirmationRequired>(first);
-  expect(phase1.status).toBe('confirmation-required');
-  expect(typeof phase1.confirmToken).toBe('string');
+  // confirmPreview throws unless the call stopped at confirmation-required with a token.
+  const phase1 = (await confirmPreview(harness, name, args)) as unknown as ConfirmationRequired;
   expect(writes(write)).toBe(before);
 
   const result = await harness.callTool(name, { ...args, confirmToken: phase1.confirmToken });

@@ -1,22 +1,20 @@
-// Invariant: the Claude Code plugin manifest declares its MCP config under
-// `mcpServers`, the key Claude Code reads. `mcp` is an unknown field that
-// Claude Code ignores (`claude plugin validate` warns "Unknown field 'mcp'");
-// it only appeared to work because ./.mcp.json is the default location.
+// Publish-time invariants that otherwise only fail once a tag exists: the
+// plugin manifest's `mcpServers`, `.mcp.json` launching the npm package, the
+// server.json registry limits, the mcpb manifest schema, and every
+// version-bearing file registered with release-please. The checks live in
+// `@chrischall/mcp-utils/test`; this file only points them at the repo.
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { checkPackaging, checkReleaseFiles } from '@chrischall/mcp-utils/test';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const plugin = JSON.parse(readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+const ROOT = join(import.meta.dirname, '..');
 
-describe('.claude-plugin/plugin.json', () => {
-  it('declares the MCP config under `mcpServers`, not the ignored `mcp` key', () => {
-    expect(plugin).not.toHaveProperty('mcp');
-    expect(plugin.mcpServers).toBe('./.mcp.json');
+describe('packaging', () => {
+  it('package.json, plugin.json, .mcp.json, server.json and manifest.json are publishable', () => {
+    expect(checkPackaging({ root: ROOT })).toEqual([]);
   });
 
-  it('points `mcpServers` at a file that exists', () => {
-    expect(existsSync(resolve(ROOT, plugin.mcpServers))).toBe(true);
+  it('every version-bearing file is registered with release-please and in sync', () => {
+    expect(checkReleaseFiles({ root: ROOT, versionFiles: ['src/index.ts'] })).toEqual([]);
   });
 });

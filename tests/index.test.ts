@@ -1,7 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { join } from 'node:path';
+import {
+  annotationProblems,
+  checkManifestRoster,
+  listRegisteredTools,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
 import { client } from '../src/client.js';
 import { registerUserTools } from '../src/tools/user.js';
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
@@ -12,12 +16,11 @@ import { registerReceiptTools } from '../src/tools/receipts.js';
 import { registerUtilityTools } from '../src/tools/utilities.js';
 import { registerUploadTools } from '../src/tools/uploads.js';
 import { registerBatchTools } from '../src/tools/batch.js';
-import { createTestHarness } from './helpers.js';
 
-// Verify the tool registry covers all expected tools.
-// We register all tools on a McpServer and list them via a connected client.
+// Verify the tool registry covers all expected tools: every registrar on one
+// server, read back through `tools/list` (annotations and _meta included).
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 const expected = [
   'sw_get_current_user', 'sw_get_user', 'sw_update_user',
@@ -33,11 +36,11 @@ const expected = [
 ];
 
 describe('tool registry', () => {
-  let harness: Awaited<ReturnType<typeof createTestHarness>>;
+  let tools: ListedTool[];
   let registered: string[];
 
   beforeAll(async () => {
-    harness = await createTestHarness((server) => {
+    tools = await listRegisteredTools((server) => {
       registerUserTools(server, client);
       registerGroupTools(server, client);
       registerFriendTools(server, client);
@@ -48,11 +51,7 @@ describe('tool registry', () => {
       registerHealthcheckTools(server, client);
       registerBatchTools(server, client);
     });
-    registered = (await harness.listTools()).map((t) => t.name);
-  });
-
-  afterAll(async () => {
-    if (harness) await harness.close();
+    registered = tools.map((t) => t.name);
   });
 
   it('registers exactly the expected tools', () => {
@@ -63,10 +62,11 @@ describe('tool registry', () => {
   // nothing regenerates it — so it silently drifts whenever a tool is added or
   // renamed. Catch that here rather than in a published bundle.
   it('matches the tool list advertised in manifest.json', () => {
-    const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8')) as {
-      tools: { name: string }[];
-    };
-    expect(manifest.tools.map((t) => t.name).sort()).toEqual([...registered].sort());
+    expect(checkManifestRoster({ root: ROOT, registered })).toEqual([]);
+  });
+
+  it('meets the fleet annotation rules', () => {
+    expect(annotationProblems(tools)).toEqual([]);
   });
 
   // Every tool states its hints explicitly (hosts read them to decide whether
@@ -97,8 +97,7 @@ describe('tool registry', () => {
     sw_batch: true,
   };
 
-  it('annotates every tool with explicit, consistent hints', async () => {
-    const { tools } = await harness.client.listTools();
+  it('annotates every tool with explicit, consistent hints', () => {
     for (const tool of tools) {
       const destructive = writes[tool.name];
       const want =
