@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.7.2](https://github.com/chrischall/splitwise-mcp/compare/v3.7.1...v3.7.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#289](https://github.com/chrischall/splitwise-mcp/issues/289)) ([118cbd0](https://github.com/chrischall/splitwise-mcp/commit/118cbd0b1b1bc37f93d4e57b16ea0d5f9d4c927e))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#288](https://github.com/chrischall/splitwise-mcp/issues/288)) ([b3347e8](https://github.com/chrischall/splitwise-mcp/commit/b3347e81cc380e8131b4a424c0e80084e577229e))
+* **deps:** bump the production-dependencies group with 2 updates ([#280](https://github.com/chrischall/splitwise-mcp/issues/280)) ([c4da7da](https://github.com/chrischall/splitwise-mcp/commit/c4da7da0d2cc1cec69754fef3f81bfe53fe53f33))
+* **deps:** bump the production-dependencies group with 2 updates ([#282](https://github.com/chrischall/splitwise-mcp/issues/282)) ([83b4179](https://github.com/chrischall/splitwise-mcp/commit/83b417983434a7a2f0ae6087ea9daa3f1b509554))
+* **deps:** bump unpdf from 2.0.0 to 2.1.0 in the production-dependencies group ([#278](https://github.com/chrischall/splitwise-mcp/issues/278)) ([3c3ee4e](https://github.com/chrischall/splitwise-mcp/commit/3c3ee4ea62717e462f22323b577d4bbf09713805))
+* **deps:** bump unpdf from 2.2.1 to 2.2.2 in the production-dependencies group ([#285](https://github.com/chrischall/splitwise-mcp/issues/285)) ([d29a823](https://github.com/chrischall/splitwise-mcp/commit/d29a823eeb3732085c276e6b833ae42fc0dc216e))
+
 ## [3.7.1](https://github.com/chrischall/splitwise-mcp/compare/v3.7.0...v3.7.1) (2026-11-07)
 
 
