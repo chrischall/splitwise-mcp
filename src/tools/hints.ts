@@ -8,6 +8,10 @@
 // key is one account, and nothing here is a set of subjects a person would
 // name (friends and groups are counterparties, not whose-question-is-this).
 //
+// No canonical read here declares `when`: a friend balance is the net total as of
+// now, with no due date on it, and the activity feed means "the latest". Both are
+// recorded as standing in tests/tools/mint-hints.test.ts.
+//
 // `_meta` goes straight into `server.registerTool`, `defineWrite`,
 // `registerConfirmTool` and `registerBatchTool` — no registerTool patching.
 

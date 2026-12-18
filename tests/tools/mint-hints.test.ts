@@ -9,7 +9,7 @@ import { registerReceiptTools } from '../../src/tools/receipts.js';
 import { registerUtilityTools } from '../../src/tools/utilities.js';
 import { registerUploadTools } from '../../src/tools/uploads.js';
 import { registerBatchTools } from '../../src/tools/batch.js';
-import { expectMintHintContract, listRegisteredTools, mintHintReport, type ListedTool } from '@chrischall/mcp-utils/test';
+import { expectCanonicalReadContract, expectMintHintContract, listRegisteredTools, mintHintReport, type CanonicalReadDecision, type ListedTool } from '@chrischall/mcp-utils/test';
 import { createTestHarness } from '../helpers.js';
 
 /**
@@ -49,6 +49,17 @@ const EXPECTED_INTENT: Record<string, string> = {
   sw_delete_comment: 'change',
   sw_confirm: 'other',
   sw_batch: 'change',
+};
+
+/**
+ * Whether each canonical read takes a date range. Both are standing:
+ * - sw_list_friends: the net balance per friend as of now. Splitwise gives it
+ *   no due date, so there is no day to filter a line on.
+ * - sw_get_notifications: the latest activity, whatever the period asked about.
+ */
+const CANONICAL_READ_DECISIONS: Record<string, CanonicalReadDecision> = {
+  sw_list_friends: 'standing',
+  sw_get_notifications: 'standing',
 };
 
 const mockRequest = vi.spyOn(client, 'request').mockResolvedValue(undefined as never);
@@ -96,6 +107,10 @@ describe('_meta.mint on every served tool', () => {
 
   it('marks exactly two reads canonical — balances for whats-due, activity for whats-new', () => {
     expect(mintHintReport(tools, { prefix: 'sw' }).canonical.sort()).toEqual(['sw_get_notifications', 'sw_list_friends']);
+  });
+
+  it('records a date-range decision for every canonical read', () => {
+    expectCanonicalReadContract(tools, CANONICAL_READ_DECISIONS);
   });
 
   it('a canonical read offers view: brief, and names no subject (one account per key, nothing to list)', () => {
