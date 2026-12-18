@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.7.3](https://github.com/chrischall/splitwise-mcp/compare/v3.7.2...v3.7.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils from 3.13.2 to 3.15.0 ([#294](https://github.com/chrischall/splitwise-mcp/issues/294)) ([0631134](https://github.com/chrischall/splitwise-mcp/commit/0631134b8bfc1d9126f69a69079341aa9dae83cb))
+* **deps:** bump unpdf from 2.2.3 to 3.0.0 in the production-majors group ([#292](https://github.com/chrischall/splitwise-mcp/issues/292)) ([a87b9b1](https://github.com/chrischall/splitwise-mcp/commit/a87b9b1f4478de59b6e2a175f4d5cbe7ee2b7fb3))
+
 ## [3.7.2](https://github.com/chrischall/splitwise-mcp/compare/v3.7.1...v3.7.2) (2026-12-05)
 
 
