@@ -21,7 +21,7 @@ export function registerFriendTools(server: McpServer, client: SplitwiseClient):
       inputSchema: z.object({
         view: z
           .enum([...SW_VIEWS, 'brief'])
-          .describe(`Response shape. ${PERSON_VIEW_NOTE} "brief" answers "what do I owe / who owes me": one line per friend with an outstanding balance (name — no date — "owes you <amount>" or "you owe <amount>"), inside the untrusted-data envelope, then a "-- N settled up" note; "-- none" when nothing is owed either way.`)
+          .describe(`Response shape. ${PERSON_VIEW_NOTE} "brief" answers "what do I owe / who owes me": one line per friend with an outstanding balance (name — no date — "owes you <amount>" or "you owe <amount>"), inside the untrusted-data envelope, then a "-- N settled up" note; "-- none" when nothing is owed either way. Balances are the totals as of now: Splitwise puts no due date on them, so there is no date range to ask for.`)
           .optional(),
       }),
     },
