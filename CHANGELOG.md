@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.0](https://github.com/chrischall/splitwise-mcp/compare/v3.9.0...v3.10.0) (2026-12-21)
+
+
+### Features
+
+* link an existing expense to an imported transaction via sw_update_expense ([#304](https://github.com/chrischall/splitwise-mcp/issues/304)) ([3df4fa0](https://github.com/chrischall/splitwise-mcp/commit/3df4fa06684331ae05943795246967ad02c94ee3))
+
 ## [3.9.0](https://github.com/chrischall/splitwise-mcp/compare/v3.8.0...v3.9.0) (2026-12-21)
 
 
