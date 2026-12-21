@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   annotationProblems,
@@ -66,6 +67,24 @@ describe('tool registry', () => {
   // renamed. Catch that here rather than in a published bundle.
   it('matches the tool list advertised in manifest.json', () => {
     expect(checkManifestRoster({ root: ROOT, registered })).toEqual([]);
+  });
+
+  // Same drift, on the page people read first.
+  it('matches the tool count and tool tables in README.md', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const rows = [...readme.matchAll(/^\| `(sw_\w+)` \|/gm)].map((m) => m[1]);
+    expect(rows.sort()).toEqual([...registered].sort());
+    expect(readme).toContain(`\n${registered.length} tools.`);
+  });
+
+  it('documents every server.json setting in README.md', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const { packages } = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8')) as {
+      packages: { environmentVariables?: { name: string }[] }[];
+    };
+    const names = packages.flatMap((p) => p.environmentVariables ?? []).map((v) => v.name);
+    expect(names).not.toEqual([]);
+    expect(names.filter((n) => !readme.includes(`| \`${n}\` |`))).toEqual([]);
   });
 
   it('meets the fleet annotation rules', () => {

@@ -118,6 +118,10 @@ Add to Claude Desktop config:
 | `SPLITWISE_API_KEY` | Yes | API key from [splitwise.com/apps/register](https://secure.splitwise.com/apps/register) |
 | `SPLITWISE_OUTPUT_DIR` | No | Where `sw_get_receipt` writes downloaded receipts (owner-only, mode 0600). Defaults to `~/Downloads/splitwise-mcp`, never the working directory. When set, a per-call `output_dir` must be inside it. |
 | `SPLITWISE_INPUT_DIR` | No | The only directory `receipt.path` may read from (`..` and symlinks out of it are refused). Unset — always the case on a hosted server — means receipts are accepted as `upload_id` (hosted) or `base64` only. |
+| `SPLITWISE_OAUTH_CONSUMER_KEY` | No | OAuth 1.0a consumer key, for the [imported-transaction tools](#imported-transactions) only. Must be your own registered Splitwise consumer, never another app's. All four `SPLITWISE_OAUTH_*` values are needed together; leave them blank and every other tool still works. |
+| `SPLITWISE_OAUTH_CONSUMER_SECRET` | No | Consumer secret paired with `SPLITWISE_OAUTH_CONSUMER_KEY`. |
+| `SPLITWISE_OAUTH_TOKEN` | No | OAuth access token for your account. |
+| `SPLITWISE_OAUTH_TOKEN_SECRET` | No | Token secret paired with `SPLITWISE_OAUTH_TOKEN`. |
 | `MCP_BLOB_BASE_URL` / `MCP_BLOB_SIGNING_KEY` | No | Injected by [mcp-host](https://github.com/chrischall/mcp-host) on the hosted server; they turn on `sw_get_upload_url`. Not set locally. |
 
 ## Confirmations
@@ -135,7 +139,7 @@ To save calls on such a client: **`sw_confirm({confirmToken})`** finishes any pr
 
 ## Available tools
 
-31 tools across 6 domains. All tools are prefixed `sw_`.
+34 tools. All tools are prefixed `sw_`.
 
 ### User
 
@@ -180,6 +184,16 @@ To save calls on such a client: **`sw_confirm({confirmToken})`** finishes any pr
 | `sw_get_comments` | Get comments on an expense |
 | `sw_create_comment` | Add a comment to an expense |
 | `sw_delete_comment` | Delete a comment |
+
+### Imported transactions
+
+The bank/card feed the iOS app shows under "Add from bank". These use Splitwise's undocumented v4 API, which rejects the API key, so they need the four `SPLITWISE_OAUTH_*` values above. To log a transaction, pass its `id` to `sw_create_expense` as `imported_transaction_id`.
+
+| Tool | What it does |
+|------|-------------|
+| `sw_list_imported_transactions` | List imported bank/card transactions, paged with `next_cursor`. Removed ones are left out unless `include_removed` is true; rows marked `unsplittable` cannot be logged |
+| `sw_list_imported_transaction_sources` | List connected sources: institution, account, last four digits, status and last import time |
+| `sw_list_wallet_card_accounts` | List Splitwise Wallet card accounts |
 
 ### Confirming
 
@@ -230,6 +244,7 @@ npm run build   # compile TypeScript -> dist/
 src/
   client.ts         Splitwise API client (auth, request handling)
   index.ts          MCP server entry point
+  oauth.ts          OAuth 1.0a request signing for the v4 import API
   tools/
     user.ts         sw_get_current_user, sw_get_user
     healthcheck.ts  sw_healthcheck
@@ -237,6 +252,7 @@ src/
     friends.ts      friend list and management
     expenses.ts     expense CRUD
     receipts.ts     authenticated receipt download + PDF text extraction
+    imports.ts      imported bank/card transactions (v4, OAuth)
     utilities.ts    notifications, categories, currencies, comments
     _confirm.ts     confirmation gate shared by every write
 ```
