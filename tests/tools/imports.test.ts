@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { registerImportTools } from '../../src/tools/imports.js';
-import { client } from '../../src/client.js';
+import { client, OAuthRejectedError, SplitwiseClient } from '../../src/client.js';
 import { createTestHarness, parseToolResult } from '../helpers.js';
 
 // sw_list_imported_transactions and friends go through the OAuth v4 path
@@ -112,6 +112,15 @@ describe('sw_list_imported_transactions', () => {
     expect(mockV4).toHaveBeenCalledWith('GET', '/imported_transactions', {});
   });
 
+  it('keeps discarded_at, the only thing Splitwise says about a removed transaction', async () => {
+    // Live shape 2026-12-21: a removed row is exactly {id, discarded_at}.
+    const removed = { id: 'uuid-gone', discarded_at: '2026-12-01T00:00:00Z' };
+    mockV4.mockResolvedValue(page([removed, txn('uuid-1')]) as never);
+    const rows = (await call('sw_list_imported_transactions', { include_removed: true })).imported_transactions as Array<Record<string, unknown>>;
+    expect(rows[0]).toEqual(removed);
+    expect(rows[1]).not.toHaveProperty('discarded_at');
+  });
+
   it('surfaces meta.page.next as next_cursor and sends it back as page[after]', async () => {
     mockV4.mockResolvedValue(page([txn('uuid-2')], 'AQfqCURSOR2') as never);
     const out = await call('sw_list_imported_transactions', { cursor: 'AQfqCURSOR1' });
@@ -163,5 +172,37 @@ describe('sw_list_wallet_card_accounts', () => {
     mockV4.mockResolvedValue({ data: [], included: [] } as never);
     await call('sw_list_wallet_card_accounts');
     expect(mockV4).toHaveBeenCalledWith('GET', '/wallet_card_accounts');
+  });
+
+  it('explains that a 401 here may be the endpoint, not the credential', async () => {
+    mockV4.mockRejectedValue(new OAuthRejectedError());
+    const result = await harness.callTool('sw_list_wallet_card_accounts', {});
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('may not be open to your OAuth consumer');
+    expect(text).toContain('sw_list_imported_transaction_sources');
+  });
+
+  it('passes any other failure through unchanged', async () => {
+    mockV4.mockRejectedValue(new Error('Rate limited by Splitwise API (v4 import)'));
+    const result = await harness.callTool('sw_list_wallet_card_accounts', {});
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('Rate limited by Splitwise API (v4 import)');
+    expect(text).not.toContain('may not be open');
+  });
+});
+
+describe('a v4 401', () => {
+  it('reaches the tools as OAuthRejectedError', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{"errors":[{"status":"401","title":"Unauthorized"}]}', { status: 401 }),
+    );
+    try {
+      const c = new SplitwiseClient({ oauth: { consumerKey: 'ck', consumerSecret: 'cs', token: 't', tokenSecret: 'ts' } });
+      await expect(c.requestV4('GET', '/wallet_card_accounts')).rejects.toBeInstanceOf(OAuthRejectedError);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

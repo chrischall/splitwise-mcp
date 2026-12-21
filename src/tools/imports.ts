@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { asArray, asRecord } from '@chrischall/mcp-utils';
-import type { SplitwiseClient } from '../client.js';
+import { OAuthRejectedError, type SplitwiseClient } from '../client.js';
 import { UNTRUSTED_DESCRIPTION_SUFFIX, swUntrustedResult } from './_untrusted.js';
 import { moneyMeta } from './hints.js';
 
@@ -26,9 +26,13 @@ import { moneyMeta } from './hints.js';
 //              updated_at, data: { institution_name, name, account_type,
 //              account_subtype, last_four, logo_asset, logo_asset_dark } }] }
 //
-// Records are flat (no JSON:API `attributes` nesting). The capture holds no
-// second-page request, so `page[after]` as the name the cursor goes back
-// under is from the earlier 2026-11-28 capture.
+// Records are flat (no JSON:API `attributes` nesting). Without
+// `filter[removed]=0` the list also holds removed rows, which are only
+// { id, discarded_at }. The cursor goes back as `page[after]`.
+//
+// Checked live 2026-12-21 with an operator's own consumer: the two endpoints
+// above answer 200, while GET /wallet_card_accounts answers 401 to the same
+// credential (reason unknown).
 
 type Dict = Record<string, unknown>;
 
@@ -84,6 +88,8 @@ function compactTransaction(raw: unknown, sources: Map<unknown, unknown>): Dict 
     currency_code: t.currency_code,
     status: t.status,
     category_id: t.category_id,
+    // A removed row carries nothing but its id and this.
+    discarded_at: t.discarded_at,
     source: sourceOf(t, sources),
     // Splitwise refuses to split these ("Not yet supported"): say so, so the
     // model does not try to log one.
@@ -104,11 +110,11 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
       inputSchema: z.object({
         view: z
           .enum(['compact', 'full'])
-          .describe('compact (default) returns {id, date, name, amount, currency_code, status, category_id, source: {id, provider, institution, account, last_four}, unsplittable?} per transaction; "full" returns Splitwise\'s whole records (raw_name, datetime, related_resources) plus the sources list.')
+          .describe('compact (default) returns {id, date, name, amount, currency_code, status, category_id, source: {id, provider, institution, account, last_four}, unsplittable?} per transaction (a removed one is only {id, discarded_at}); "full" returns Splitwise\'s whole records (raw_name, datetime, related_resources) plus the sources list.')
           .optional(),
         include_removed: z
           .boolean()
-          .describe('true: include transactions the user removed from the feed. Default false.')
+          .describe('true: include transactions the user removed from the feed, which come back as only {id, discarded_at}. Default false.')
           .optional(),
         cursor: z
           .string()
@@ -159,6 +165,18 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: moneyMeta('lookup', { aliases: ['wallet cards', 'splitwise card'] }),
     },
-    async () => swUntrustedResult(await client.requestV4('GET', '/wallet_card_accounts')),
+    async () => {
+      try {
+        return swUntrustedResult(await client.requestV4('GET', '/wallet_card_accounts'));
+      } catch (err) {
+        if (!(err instanceof OAuthRejectedError)) throw err;
+        throw new Error(
+          'Splitwise refused the wallet card accounts endpoint (401). It may not be open to your OAuth consumer even when the credential is valid. ' +
+            'Call sw_list_imported_transaction_sources: if that works, the credential is fine, and any Splitwise Wallet card is listed there with provider "wallet_card". ' +
+            'If it fails too, check your SPLITWISE_OAUTH_* values.',
+          { cause: err },
+        );
+      }
+    },
   );
 }
