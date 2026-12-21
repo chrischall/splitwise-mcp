@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.8.0](https://github.com/chrischall/splitwise-mcp/compare/v3.7.4...v3.8.0) (2026-12-21)
+
+
+### Features
+
+* **imports:** add OAuth 1.0a v4 imported-transaction tools ([#298](https://github.com/chrischall/splitwise-mcp/issues/298)) ([e55a03b](https://github.com/chrischall/splitwise-mcp/commit/e55a03bd99b0778873659a5b0fc0726f8c63d396))
+
+
+### Documentation
+
+* **readme:** document the imported-transaction tools and OAuth settings ([#301](https://github.com/chrischall/splitwise-mcp/issues/301)) ([bc08426](https://github.com/chrischall/splitwise-mcp/commit/bc08426f757531e7d4c55153e0a327d3da8fddc5))
+
 ## [3.7.4](https://github.com/chrischall/splitwise-mcp/compare/v3.7.3...v3.7.4) (2026-12-20)
 
 

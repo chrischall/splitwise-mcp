@@ -23,7 +23,7 @@ import { registerImportTools } from './tools/imports.js';
 // client into the same registrars instead of this singleton.
 await runMcp({
   name: 'splitwise-mcp',
-  version: '3.7.4', // x-release-please-version
+  version: '3.8.0', // x-release-please-version
   deps: client,
   banner:
     '[splitwise-mcp] This project was developed and is maintained by AI (Claude Sonnet 4.6). Use at your own discretion.',
