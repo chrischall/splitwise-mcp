@@ -110,7 +110,7 @@ These wrap Splitwise's **v4** import API — the "Add from bank" feed in the iOS
 
 | Tool | Description |
 |------|-------------|
-| `sw_list_imported_transactions(view?, include_removed?, cursor?)` | List imported bank/card transactions (removed ones excluded unless `include_removed`). `compact` returns `{id, date, name, amount, currency_code, status, category_id, source: {provider, institution, account, last_four}, unsplittable?}` — skip rows with `unsplittable`, Splitwise won't split them; page with `next_cursor`. Log one with `sw_create_expense(..., imported_transaction_id: <id>)` |
+| `sw_list_imported_transactions(view?, include_removed?, unlogged_only?, cursor?)` | List imported bank/card transactions (removed ones excluded unless `include_removed`, which returns them as only `{id, discarded_at}`). `compact` returns `{id, date, name, amount, currency_code, status, category_id, source: {provider, institution, account, last_four}, unsplittable?}` — skip rows with `unsplittable`, Splitwise won't split them; page with `next_cursor`. For "what have I not logged yet" pass `unlogged_only: true` (hand-entered expenses are not linked, so check for a same-cost expense first). Log one with `sw_create_expense(..., imported_transaction_id: <id>)` |
 | `sw_list_imported_transaction_sources()` | List connected sources — provider (e.g. Plaid), institution, account, last four, last import time |
 | `sw_list_wallet_card_accounts()` | List Splitwise Wallet card accounts |
 

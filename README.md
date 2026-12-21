@@ -191,9 +191,9 @@ The bank/card feed the iOS app shows under "Add from bank". These use Splitwise'
 
 | Tool | What it does |
 |------|-------------|
-| `sw_list_imported_transactions` | List imported bank/card transactions, paged with `next_cursor`. Removed ones are left out unless `include_removed` is true; rows marked `unsplittable` cannot be logged |
+| `sw_list_imported_transactions` | List imported bank/card transactions, paged with `next_cursor`. Removed ones are left out unless `include_removed` is true, and then carry only `id` and `discarded_at`; rows marked `unsplittable` cannot be logged. `unlogged_only` leaves out the ones already linked to an expense |
 | `sw_list_imported_transaction_sources` | List connected sources: institution, account, last four digits, status and last import time |
-| `sw_list_wallet_card_accounts` | List Splitwise Wallet card accounts |
+| `sw_list_wallet_card_accounts` | List Splitwise Wallet card accounts. Splitwise may answer 401 here even when your OAuth values are valid |
 
 ### Confirming
 

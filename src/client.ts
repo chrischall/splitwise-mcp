@@ -48,6 +48,16 @@ const OAUTH_HINT =
   `${OAUTH_ENV.consumerKey}, ${OAUTH_ENV.consumerSecret}, ${OAUTH_ENV.token} and ${OAUTH_ENV.tokenSecret}). ` +
   'Do not use another application\'s consumer credentials.';
 
+/** A 401 from the v4 import API. Its own class so a tool can add what it knows about its endpoint. */
+export class OAuthRejectedError extends Error {
+  constructor() {
+    super(
+      'Splitwise rejected the OAuth import credential (401). Check your SPLITWISE_OAUTH_* consumer key/secret and access token/secret.',
+    );
+    this.name = 'OAuthRejectedError';
+  }
+}
+
 /**
  * Resolve the OAuth import credential from EXACTLY ONE source, returning either
  * the complete credential or a typed error naming what is missing — deferred
@@ -337,10 +347,7 @@ export class SplitwiseClient {
       retry: { count: 0, delayMs: 0 },
       timeout: 30_000,
       maxResponseBytes: MAX_RESPONSE_BYTES,
-      onUnauthorized: () =>
-        new Error(
-          'Splitwise rejected the OAuth import credential (401). Check your SPLITWISE_OAUTH_* consumer key/secret and access token/secret.',
-        ),
+      onUnauthorized: () => new OAuthRejectedError(),
       onRateLimited: () => new Error('Rate limited by Splitwise API (v4 import)'),
     });
   }

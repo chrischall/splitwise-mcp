@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { registerImportTools } from '../../src/tools/imports.js';
-import { client } from '../../src/client.js';
+import { client, OAuthRejectedError, SplitwiseClient } from '../../src/client.js';
 import { createTestHarness, parseToolResult } from '../helpers.js';
 
 // sw_list_imported_transactions and friends go through the OAuth v4 path
 // (client.requestV4), so the tests stub that method rather than fetch.
 
 const mockV4 = vi.spyOn(client, 'requestV4');
+// unlogged_only also reads the user's expenses, over v3.
+const mockV3 = vi.spyOn(client, 'request');
 
 function txn(id: string, over: Record<string, unknown> = {}) {
   // The real v4 record shape (mitm capture 2026-12-21): flat, with the source
@@ -58,9 +60,11 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness.close();
   mockV4.mockRestore();
+  mockV3.mockRestore();
 });
 beforeEach(() => {
   mockV4.mockReset();
+  mockV3.mockReset();
 });
 
 async function call(name: string, args: Record<string, unknown> = {}) {
@@ -112,6 +116,15 @@ describe('sw_list_imported_transactions', () => {
     expect(mockV4).toHaveBeenCalledWith('GET', '/imported_transactions', {});
   });
 
+  it('keeps discarded_at, the only thing Splitwise says about a removed transaction', async () => {
+    // Live shape 2026-12-21: a removed row is exactly {id, discarded_at}.
+    const removed = { id: 'uuid-gone', discarded_at: '2026-12-01T00:00:00Z' };
+    mockV4.mockResolvedValue(page([removed, txn('uuid-1')]) as never);
+    const rows = (await call('sw_list_imported_transactions', { include_removed: true })).imported_transactions as Array<Record<string, unknown>>;
+    expect(rows[0]).toEqual(removed);
+    expect(rows[1]).not.toHaveProperty('discarded_at');
+  });
+
   it('surfaces meta.page.next as next_cursor and sends it back as page[after]', async () => {
     mockV4.mockResolvedValue(page([txn('uuid-2')], 'AQfqCURSOR2') as never);
     const out = await call('sw_list_imported_transactions', { cursor: 'AQfqCURSOR1' });
@@ -134,6 +147,60 @@ describe('sw_list_imported_transactions', () => {
     const rows = out.imported_transactions as Array<Record<string, unknown>>;
     expect(rows[0]).toMatchObject({ raw_name: 'SQ *BLUE BOTTLE #42', datetime: '2026-11-20T14:03:00Z' });
     expect(out.sources).toEqual([SOURCE]);
+  });
+});
+
+describe('sw_list_imported_transactions unlogged_only', () => {
+  const expense = (transaction_id: string | null, over = {}) => ({ id: 1, transaction_id, deleted_at: null, ...over });
+  const ids = (out: Record<string, unknown>) => (out.imported_transactions as Array<{ id: string }>).map((r) => r.id);
+
+  it('drops the transactions a live expense is linked to and counts them', async () => {
+    mockV4.mockResolvedValue(page([txn('a'), txn('b'), txn('c', { date: '2026-11-18' })], 'NEXT') as never);
+    mockV3.mockResolvedValue({ expenses: [expense('b'), expense(null)] } as never);
+    const out = await call('sw_list_imported_transactions', { unlogged_only: true });
+    expect(ids(out)).toEqual(['a', 'c']);
+    expect(out.logged_omitted).toBe(1);
+    expect(out.next_cursor).toBe('NEXT');
+    expect(out).not.toHaveProperty('logged_check_incomplete');
+    // By update time, two weeks before the page's oldest row: an expense's own date can be edited.
+    const url = new URL(mockV3.mock.calls[0]![1] as string, 'https://x.test');
+    expect(url.pathname).toBe('/get_expenses');
+    expect(url.searchParams.get('updated_after')).toBe('2026-11-04T00:00:00.000Z');
+    expect(url.searchParams.has('dated_after')).toBe(false);
+  });
+
+  it('treats a transaction whose expense was deleted as unlogged', async () => {
+    mockV4.mockResolvedValue(page([txn('a')]) as never);
+    mockV3.mockResolvedValue({ expenses: [expense('a', { deleted_at: '2026-12-01T00:00:00Z' })] } as never);
+    expect(ids(await call('sw_list_imported_transactions', { unlogged_only: true }))).toEqual(['a']);
+  });
+
+  it('filters view:full too', async () => {
+    mockV4.mockResolvedValue(page([txn('a'), txn('b')]) as never);
+    mockV3.mockResolvedValue({ expenses: [expense('a')] } as never);
+    expect(ids(await call('sw_list_imported_transactions', { unlogged_only: true, view: 'full' }))).toEqual(['b']);
+  });
+
+  it('says so when it could not read every expense', async () => {
+    mockV4.mockResolvedValue(page([txn('a')]) as never);
+    mockV3.mockResolvedValue({ expenses: Array.from({ length: 200 }, () => expense(null)) } as never);
+    const out = await call('sw_list_imported_transactions', { unlogged_only: true });
+    expect(mockV3).toHaveBeenCalledTimes(5);
+    expect(out.logged_check_incomplete).toContain('may already be logged');
+  });
+
+  it('fails rather than calling rows unlogged when the expenses cannot be read', async () => {
+    mockV4.mockResolvedValue(page([txn('a')]) as never);
+    mockV3.mockRejectedValue(new Error('boom'));
+    expect((await harness.callTool('sw_list_imported_transactions', { unlogged_only: true })).isError).toBe(true);
+  });
+
+  it('reads no expenses without the flag, or when the page is empty', async () => {
+    mockV4.mockResolvedValue(page([txn('a')]) as never);
+    await call('sw_list_imported_transactions');
+    mockV4.mockResolvedValue(page([]) as never);
+    await call('sw_list_imported_transactions', { unlogged_only: true });
+    expect(mockV3).not.toHaveBeenCalled();
   });
 });
 
@@ -163,5 +230,37 @@ describe('sw_list_wallet_card_accounts', () => {
     mockV4.mockResolvedValue({ data: [], included: [] } as never);
     await call('sw_list_wallet_card_accounts');
     expect(mockV4).toHaveBeenCalledWith('GET', '/wallet_card_accounts');
+  });
+
+  it('explains that a 401 here may be the endpoint, not the credential', async () => {
+    mockV4.mockRejectedValue(new OAuthRejectedError());
+    const result = await harness.callTool('sw_list_wallet_card_accounts', {});
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('may not be open to your OAuth consumer');
+    expect(text).toContain('sw_list_imported_transaction_sources');
+  });
+
+  it('passes any other failure through unchanged', async () => {
+    mockV4.mockRejectedValue(new Error('Rate limited by Splitwise API (v4 import)'));
+    const result = await harness.callTool('sw_list_wallet_card_accounts', {});
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('Rate limited by Splitwise API (v4 import)');
+    expect(text).not.toContain('may not be open');
+  });
+});
+
+describe('a v4 401', () => {
+  it('reaches the tools as OAuthRejectedError', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{"errors":[{"status":"401","title":"Unauthorized"}]}', { status: 401 }),
+    );
+    try {
+      const c = new SplitwiseClient({ oauth: { consumerKey: 'ck', consumerSecret: 'cs', token: 't', tokenSecret: 'ts' } });
+      await expect(c.requestV4('GET', '/wallet_card_accounts')).rejects.toBeInstanceOf(OAuthRejectedError);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
