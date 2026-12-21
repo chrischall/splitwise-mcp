@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { asArray, asRecord } from '@chrischall/mcp-utils';
 import { OAuthRejectedError, type SplitwiseClient } from '../client.js';
+import { scanExpenses } from './_list.js';
 import { UNTRUSTED_DESCRIPTION_SUFFIX, swUntrustedResult } from './_untrusted.js';
 import { moneyMeta } from './hints.js';
 
@@ -97,12 +98,30 @@ function compactTransaction(raw: unknown, sources: Map<unknown, unknown>): Dict 
   });
 }
 
+/** Slack between a transaction's date and the update time of the expense that logs it. */
+const LOGGED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * The transaction ids live expenses are linked to, over the span `rows` covers.
+ * The feed itself never says a row was logged; only the expense's
+ * `transaction_id` does. Searched by update time, not expense date: the date
+ * can be edited to anything, but an expense cannot be older than its purchase.
+ */
+async function loggedIds(client: SplitwiseClient, rows: unknown[]): Promise<{ ids: Set<unknown>; complete: boolean }> {
+  const times = rows.map((r) => Date.parse(String(asRecord(r)?.date))).filter((t) => !Number.isNaN(t));
+  if (times.length === 0) return { ids: new Set(), complete: true };
+  const updated_after = new Date(Math.min(...times) - LOGGED_LOOKBACK_MS).toISOString();
+  const scan = await scanExpenses(client, { updated_after }, { include_deleted: false }, 0, Infinity);
+  const ids = scan.expenses.map((e) => asRecord(e)?.transaction_id).filter(Boolean);
+  return { ids: new Set(ids), complete: scan.nextOffset === undefined };
+}
+
 export function registerImportTools(server: McpServer, client: SplitwiseClient): void {
   server.registerTool(
     'sw_list_imported_transactions',
     {
       description:
-        `List bank/card transactions imported into Splitwise (the iOS app's "Add from bank" feed) — the ones not yet turned into expenses included. Each row is a candidate to log with sw_create_expense (except rows marked unsplittable, which Splitwise will not split), passing imported_transaction_id to link them so Splitwise marks the transaction as used. Removed transactions are excluded unless include_removed is true. Page with cursor (pass next_cursor from the previous call). Needs the OAuth import credential (SPLITWISE_OAUTH_*); without it the tool errors explaining how to set it up. ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
+        `List bank/card transactions imported into Splitwise (the iOS app's "Add from bank" feed) — the ones not yet turned into expenses included. Each row is a candidate to log with sw_create_expense (except rows marked unsplittable, which Splitwise will not split), passing imported_transaction_id to link them so Splitwise marks the transaction as used. Removed transactions are excluded unless include_removed is true. unlogged_only:true leaves out the ones already linked to an expense. Page with cursor (pass next_cursor from the previous call). Needs the OAuth import credential (SPLITWISE_OAUTH_*); without it the tool errors explaining how to set it up. ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: moneyMeta('lookup', {
         aliases: ['imported transactions', 'bank transactions', 'card transactions', 'transactions to log', 'add from bank'],
@@ -116,21 +135,35 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
           .boolean()
           .describe('true: include transactions the user removed from the feed, which come back as only {id, discarded_at}. Default false.')
           .optional(),
+        unlogged_only: z
+          .boolean()
+          .describe('true: leave out transactions already linked to one of your live expenses (logged_omitted counts them). Reads your expenses too. An expense entered by hand is not linked, so its transaction still shows. Default false.')
+          .optional(),
         cursor: z
           .string()
           .describe('next_cursor from a previous call, to fetch the following page')
           .optional(),
       }),
     },
-    async ({ view, include_removed, cursor }) => {
+    async ({ view, include_removed, unlogged_only, cursor }) => {
       const query: Record<string, string> = {};
       if (!include_removed) query['filter[removed]'] = '0';
       if (cursor !== undefined) query['page[after]'] = cursor;
       const data = await client.requestV4('GET', '/imported_transactions', query);
-      const rows = dataOf(data);
+      let rows = dataOf(data);
       const included = asArray(asRecord(asRecord(data)?.included)?.sources) ?? [];
       const next = nextCursor(data);
-      const tail = next !== undefined ? { next_cursor: next } : {};
+      const tail: Dict = next !== undefined ? { next_cursor: next } : {};
+
+      if (unlogged_only) {
+        const logged = await loggedIds(client, rows);
+        const unlogged = rows.filter((r) => !logged.ids.has(asRecord(r)?.id));
+        tail.logged_omitted = rows.length - unlogged.length;
+        if (!logged.complete) {
+          tail.logged_check_incomplete = 'There were too many expenses to check them all, so some of these transactions may already be logged.';
+        }
+        rows = unlogged;
+      }
 
       if (view === 'full') {
         return swUntrustedResult({ imported_transactions: rows, sources: included, ...tail });
