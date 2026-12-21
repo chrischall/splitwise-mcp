@@ -9,6 +9,7 @@ import { registerReceiptTools } from '../../src/tools/receipts.js';
 import { registerUtilityTools } from '../../src/tools/utilities.js';
 import { registerUploadTools } from '../../src/tools/uploads.js';
 import { registerBatchTools } from '../../src/tools/batch.js';
+import { registerImportTools } from '../../src/tools/imports.js';
 import { expectCanonicalReadContract, expectMintHintContract, listRegisteredTools, mintHintReport, type CanonicalReadDecision, type ListedTool } from '@chrischall/mcp-utils/test';
 import { createTestHarness } from '../helpers.js';
 
@@ -45,6 +46,9 @@ const EXPECTED_INTENT: Record<string, string> = {
   sw_get_categories: 'lookup',
   sw_get_currencies: 'lookup',
   sw_get_comments: 'lookup',
+  sw_list_imported_transactions: 'lookup',
+  sw_list_imported_transaction_sources: 'lookup',
+  sw_list_wallet_card_accounts: 'lookup',
   sw_create_comment: 'send',
   sw_delete_comment: 'change',
   sw_confirm: 'other',
@@ -73,6 +77,7 @@ const registerAll = [
   registerReceiptTools,
   registerUploadTools,
   registerUtilityTools,
+  registerImportTools,
   registerBatchTools,
 ].map((register) => (server: Parameters<typeof register>[0]) => register(server, client));
 

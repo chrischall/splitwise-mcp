@@ -10,6 +10,7 @@ import { registerReceiptTools } from './tools/receipts.js';
 import { registerUploadTools } from './tools/uploads.js';
 import { registerBatchTools } from './tools/batch.js';
 import { registerUtilityTools } from './tools/utilities.js';
+import { registerImportTools } from './tools/imports.js';
 
 // runMcp builds the McpServer, applies the registrars (threading `client`
 // through as deps), prints the banner to stderr, wires graceful shutdown, and
@@ -35,6 +36,7 @@ await runMcp({
     registerReceiptTools,
     registerUploadTools,
     registerUtilityTools,
+    registerImportTools,
     // Last: sw_batch lists the writes registered before it.
     registerBatchTools,
   ],

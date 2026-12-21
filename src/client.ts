@@ -9,6 +9,7 @@ import {
   type ApiClient,
   type RawApiResponse,
 } from '@chrischall/mcp-utils';
+import { buildOAuthHeader, percentEncode, type OAuthCredentials } from './oauth.js';
 
 // Load .env for local dev; silently skip if dotenv is unavailable (e.g. mcpb
 // bundle). `loadDotenvSafely` swallows a missing dotenv module and never lets
@@ -24,8 +25,81 @@ try {
 }
 
 const BASE_URL = 'https://secure.splitwise.com/api/v3.0';
+/**
+ * Splitwise's v4 API, home of the imported-transaction (bank/card import)
+ * endpoints the iOS app uses. Unlike v3 it rejects the personal API key and a
+ * web session alike, and accepts only an OAuth 1.0a signature — so it has its
+ * own client and its own credentials (see {@link SplitwiseClient.requestV4}).
+ */
+const V4_BASE_URL = 'https://secure.splitwise.com/api/v4.0';
 const SERVICE_NAME = 'Splitwise';
 const SPLITWISE_DOMAIN = 'splitwise.com';
+
+/** The four env vars that together configure the OAuth 1.0a import credential. */
+const OAUTH_ENV = {
+  consumerKey: 'SPLITWISE_OAUTH_CONSUMER_KEY',
+  consumerSecret: 'SPLITWISE_OAUTH_CONSUMER_SECRET',
+  token: 'SPLITWISE_OAUTH_TOKEN',
+  tokenSecret: 'SPLITWISE_OAUTH_TOKEN_SECRET',
+} as const satisfies Record<keyof OAuthCredentials, string>;
+
+const OAUTH_HINT =
+  'The imported-transaction tools need your OWN registered Splitwise OAuth 1.0a consumer (register one with Splitwise, then set ' +
+  `${OAUTH_ENV.consumerKey}, ${OAUTH_ENV.consumerSecret}, ${OAUTH_ENV.token} and ${OAUTH_ENV.tokenSecret}). ` +
+  'Do not use another application\'s consumer credentials.';
+
+/**
+ * Resolve the OAuth import credential from EXACTLY ONE source, returning either
+ * the complete credential or a typed error naming what is missing — deferred
+ * to request time like the API key, so the server still boots with none set.
+ *
+ * - `perUser` (the hosted seam: the client was built with an injected apiKey
+ *   and/or oauth): only `injected` counts. The process env is never read,
+ *   because on a hosted server it belongs to the operator, and falling back to
+ *   it would sign every user's import calls as the operator's account.
+ * - otherwise (stdio, no options): only the env counts.
+ *
+ * Values are never mixed across the two, and no secret appears in an error.
+ */
+function resolveOAuth(
+  perUser: boolean,
+  injected: Partial<OAuthCredentials> | undefined,
+): {
+  creds: OAuthCredentials | null;
+  source: 'injected' | 'env' | null;
+  error: McpToolError | null;
+} {
+  const keys = Object.keys(OAUTH_ENV) as (keyof OAuthCredentials)[];
+  const source = perUser ? ('injected' as const) : ('env' as const);
+  // deferredEnv keeps secrets verbatim (trim: false) and treats
+  // blank/undefined/null/${...} placeholders as unset.
+  const values = keys.map((k) => ({
+    key: k,
+    value: perUser ? injected?.[k] || undefined : deferredEnv(OAUTH_ENV[k], { trim: false }).value,
+  }));
+
+  const missing = values.filter((v) => !v.value).map((v) => OAUTH_ENV[v.key]);
+  if (missing.length === keys.length) {
+    return {
+      creds: null,
+      source: null,
+      error: new McpToolError('Splitwise OAuth credentials are not configured', { kind: 'no_credential', hint: OAUTH_HINT }),
+    };
+  }
+  if (missing.length > 0) {
+    return {
+      creds: null,
+      source: null,
+      // A misconfiguration, not a missing credential: name the gaps (never the values).
+      error: new McpToolError(`Splitwise OAuth credentials are incomplete — missing ${missing.join(', ')}`, {
+        kind: 'no_credential',
+        hint: OAUTH_HINT,
+      }),
+    };
+  }
+  const creds = Object.fromEntries(values.map((v) => [v.key, v.value])) as unknown as OAuthCredentials;
+  return { creds, source, error: null };
+}
 
 /**
  * Client-wide cap on any body read (fleet-audit #733). Generous for the
@@ -126,6 +200,16 @@ export class SplitwiseClient {
   /** Per-origin clients for asset hosts, built on first use by `fetchAsset`. */
   private readonly assetClients = new Map<string, ApiClient>();
 
+  /** The v4 import base URL (overridable for the integration tests' fake). */
+  private readonly v4BaseUrl: string;
+  /** The OAuth 1.0a import client (no bearer token — it signs per request). */
+  private readonly v4: ApiClient;
+  /** The operator's own OAuth consumer credentials, or null when unconfigured. */
+  private readonly oauthCreds: OAuthCredentials | null;
+  /** Which source supplied the OAuth credential — a LABEL, never a value. */
+  private readonly oauthSource: 'injected' | 'env' | null;
+  private readonly oauthError: McpToolError | null;
+
   /**
    * Defer the config error so the server can still start (and respond to the
    * host's install-time smoke test) when SPLITWISE_API_KEY isn't set yet.
@@ -137,8 +221,19 @@ export class SplitwiseClient {
    * byte-for-byte identical behaviour. `baseUrl` points the API at another
    * origin (the HTTP integration tests' fake Splitwise); it defaults to the
    * real API.
+   *
+   * `oauth` injects the OAuth 1.0a import credential per user. Unlike the API
+   * key it has NO env fallback on a per-user client (any injected `apiKey` or
+   * `oauth`): the env belongs to the operator — see `resolveOAuth`. Only the
+   * option-less stdio client reads `SPLITWISE_OAUTH_*`. `v4BaseUrl` points the
+   * import client at a fake origin for tests.
    */
-  constructor(opts?: { apiKey?: string; baseUrl?: string }) {
+  constructor(opts?: {
+    apiKey?: string;
+    baseUrl?: string;
+    oauth?: Partial<OAuthCredentials>;
+    v4BaseUrl?: string;
+  }) {
     // Injected apiKey (hosted per-user path) takes precedence; otherwise fall
     // back to the env var, read through deferredEnv: it trims whitespace and
     // treats blank/`undefined`/`null`/`${...}` placeholder values as unset —
@@ -166,6 +261,16 @@ export class SplitwiseClient {
     }
 
     this.api = this.buildApiClient(opts?.baseUrl ?? BASE_URL, true);
+
+    // A client given any injected credential is a per-user client: its OAuth
+    // credential may only come from `opts.oauth`, never the operator's env.
+    const perUser = opts?.apiKey !== undefined || opts?.oauth !== undefined;
+    const oauth = resolveOAuth(perUser, opts?.oauth);
+    this.oauthCreds = oauth.creds;
+    this.oauthSource = oauth.source;
+    this.oauthError = oauth.error;
+    this.v4BaseUrl = opts?.v4BaseUrl ?? V4_BASE_URL;
+    this.v4 = this.buildV4Client();
   }
 
   /**
@@ -175,6 +280,15 @@ export class SplitwiseClient {
    */
   describeCredential(): { source: string | null } {
     return { source: this.credentialSource };
+  }
+
+  /**
+   * Whether the OAuth 1.0a import credential resolved, and from where — a LABEL
+   * or `null`, never a secret. For a healthcheck/diagnostic of the import path,
+   * which is auth'd separately from the v3 API key.
+   */
+  describeImportCredential(): { source: 'injected' | 'env' | null; configured: boolean } {
+    return { source: this.oauthSource, configured: this.oauthCreds !== null };
   }
 
   /**
@@ -207,6 +321,56 @@ export class SplitwiseClient {
   private requireKey(): string {
     if (this.configError) throw this.configError;
     return this.apiKey!;
+  }
+
+  /**
+   * The v4 import client. It attaches NO bearer token (the Authorization header
+   * is a per-request OAuth 1.0a signature `requestV4` computes and passes in),
+   * and it retries nothing: an OAuth nonce is single-use, so re-sending the
+   * same signed request on a 429 would be rejected as a replay rather than
+   * honoured. Errors name the import credential, not the v3 API key.
+   */
+  private buildV4Client(): ApiClient {
+    return createApiClient({
+      baseUrl: this.v4BaseUrl,
+      serviceName: SERVICE_NAME,
+      retry: { count: 0, delayMs: 0 },
+      timeout: 30_000,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      onUnauthorized: () =>
+        new Error(
+          'Splitwise rejected the OAuth import credential (401). Check your SPLITWISE_OAUTH_* consumer key/secret and access token/secret.',
+        ),
+      onRateLimited: () => new Error('Rate limited by Splitwise API (v4 import)'),
+    });
+  }
+
+  private requireOAuth(): OAuthCredentials {
+    if (this.oauthError) throw this.oauthError;
+    return this.oauthCreds!;
+  }
+
+  /**
+   * A signed GET/POST against the v4 import API. `query` params are
+   * percent-encoded (RFC 3986, so JSON:API `filter[removed]` brackets survive)
+   * and appended; the SAME bytes are what the OAuth signature covers, so the
+   * signed URL and the sent URL match exactly. Throws the typed config error
+   * when the OAuth credential is absent or incomplete.
+   */
+  async requestV4<T>(method: string, path: string, query?: Record<string, string>): Promise<T> {
+    const creds = this.requireOAuth();
+    const qs = query
+      ? Object.entries(query)
+          .map(([k, v]) => `${percentEncode(k)}=${percentEncode(v)}`)
+          .join('&')
+      : '';
+    const pathWithQuery = qs ? `${path}?${qs}` : path;
+    const authorization = buildOAuthHeader({
+      method,
+      url: `${this.v4BaseUrl}${pathWithQuery}`,
+      ...creds,
+    });
+    return this.v4.fetchJson<T>(method, pathWithQuery, { headers: { Authorization: authorization } });
   }
 
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {

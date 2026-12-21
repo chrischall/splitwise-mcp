@@ -260,3 +260,14 @@ describe('the rungs', () => {
     expect(compactExpense({ ...LIVE_EXPENSE, details }).details).toBe(details);
   });
 });
+
+describe('transaction_id on the compact and rows rungs', () => {
+  it('keeps the imported-transaction link when set, and omits the null default', () => {
+    const linked = { id: 1, transaction_id: 'txn-uuid-1', transaction_method: 'imported_transaction' };
+    expect(compactExpense(linked)).toMatchObject({ transaction_id: 'txn-uuid-1' });
+    expect(rowExpense(linked)).toMatchObject({ transaction_id: 'txn-uuid-1' });
+    const plain = { id: 2, transaction_id: null, transaction_method: 'offline' };
+    expect(compactExpense(plain)).not.toHaveProperty('transaction_id');
+    expect(rowExpense(plain)).not.toHaveProperty('transaction_id');
+  });
+});

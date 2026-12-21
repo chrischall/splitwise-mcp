@@ -1,6 +1,6 @@
 # splitwise-mcp
 
-MCP server for Splitwise. Wraps the Splitwise REST API (`https://secure.splitwise.com/api/v3.0`) and exposes 31 tools to Claude over stdio. Built on `@chrischall/mcp-utils` (`runMcp`, `createApiClient`, `readEnvVar`, `textResult`).
+MCP server for Splitwise. Wraps the Splitwise REST API (`https://secure.splitwise.com/api/v3.0`) and exposes 34 tools to Claude over stdio. Built on `@chrischall/mcp-utils` (`runMcp`, `createApiClient`, `readEnvVar`, `textResult`).
 
 ## Commands
 
@@ -29,7 +29,12 @@ src/
                   #   with name/version/banner + the register*Tools array
   client.ts       # SplitwiseClient (createApiClient wrapper) + exported `client`
                   #   singleton; reads SPLITWISE_API_KEY, 1× 2s retry, 30s timeout,
-                  #   16 MiB response cap (receipts: 25 MiB per call)
+                  #   16 MiB response cap (receipts: 25 MiB per call). Also the v4
+                  #   OAuth import path: requestV4() signs with SPLITWISE_OAUTH_*
+                  #   (resolveOAuth), separate client, no retry (nonce is single-use)
+  oauth.ts        # OAuth 1.0a (RFC 5849) HMAC-SHA1 signing for the v4 import API:
+                  #   percentEncode, oauthSignatureBaseString, buildOAuthHeader.
+                  #   Signs with the OPERATOR'S OWN consumer — no creds of its own
   tools/
     user.ts       # sw_get_current_user, sw_get_user, sw_update_user
     groups.ts     # sw_list_groups, sw_get_group, sw_create_group,
@@ -56,6 +61,10 @@ src/
                   #   (deletes a used upload_id after a successful write)
     utilities.ts  # sw_get_notifications, sw_get_categories, sw_get_currencies,
                   #   sw_get_comments, sw_create_comment, sw_delete_comment
+    imports.ts    # v4 imported-transaction reads (OAuth-signed): sw_list_imported_
+                  #   transactions, sw_list_imported_transaction_sources,
+                  #   sw_list_wallet_card_accounts. Logging is sw_create_expense +
+                  #   imported_transaction_id (a v3 write, not here)
     _confirm.ts   # confirmWrite(): the gate for the group/friend/user writes
     hints.ts      # _meta.mint context-group hints (group `money`): moneyMeta(),
                   #   withToolMeta() for the mcp-utils-registered writes/batch/confirm
@@ -80,6 +89,13 @@ Each tool file exports a `register<Domain>Tools(server, client)` function that c
 SPLITWISE_API_KEY=<your key>   # Required. From https://secure.splitwise.com/apps/register
 SPLITWISE_OUTPUT_DIR=<path>    # Optional. Where sw_get_receipt writes files (default: ~/Downloads/splitwise-mcp, dir 0700, files 0600)
 SPLITWISE_INPUT_DIR=<path>     # Optional. The only dir receipt.path may read; unset (the hosted case) = base64 only
+
+# Imported-transaction tools only (v4 OAuth 1.0a). All four, or the feature is off.
+# Must be the OPERATOR'S OWN registered Splitwise consumer — never another app's.
+SPLITWISE_OAUTH_CONSUMER_KEY=<key>
+SPLITWISE_OAUTH_CONSUMER_SECRET=<secret>
+SPLITWISE_OAUTH_TOKEN=<token>
+SPLITWISE_OAUTH_TOKEN_SECRET=<secret>
 ```
 
 Loaded via `loadDotenvSafely` (from `@chrischall/mcp-utils`) from `.env` next to `dist/`, with `override: false` so a host-provided value always wins; a missing `dotenv` module is swallowed (`mcp-utils-bundle` leaves it external, and the host provides env). `readEnvVar` (also from `@chrischall/mcp-utils`) treats blank, `"undefined"`, `"null"`, and unsubstituted `${FOO}` placeholders as unset.
@@ -137,6 +153,7 @@ write-verification, transport archetypes, testing traps) live in
 - **`receipt.upload_id`** (hosted): `sw_get_upload_url` signs a PUT for `up/<uuid>/<name>` under `MCP_BLOB_BASE_URL` with `MCP_BLOB_SIGNING_KEY` (both injected by mcp-host; absent on stdio, where the tool explains the alternatives). `loadReceipt` reads it back with a signed GET via `fetchAsset` (anonymous — not a Splitwise host). Only keys matching `UPLOAD_ID_PATTERN` are readable.
 - **An upload is single use — deleted once Splitwise has it.** A receipt is financial and personal, so the blob-store copy must not sit there until the retention prune. `LoadedReceipt.uploadId` carries the key from `plan` to `execute`, and `sendExpenseWrite` calls `releaseUpload` only after `verifyReceiptStored` passed. Because the delete lives in `execute`, a direct call, `sw_confirm` and `sw_batch` all clean up, and phase 1 (the preview) never does — the user may still decline. A failed write, or a 200 that dropped the file, keeps the upload so the same `upload_id` can be retried. `releaseUpload` never throws: the expense already exists and an error would invite a duplicate, so the reply carries `upload_deleted: true`, or `false` plus `upload_delete_error` (a 404 on delete counts as deleted — e.g. one upload used by two ops in a batch). It is not `BlobStore.consume`: the read (before the gate) and the write (after it) are separate phases, possibly separate calls. Minting stays hand-rolled rather than `mintUploadSlot`, whose `uploads/<uuid>/<base64url name>` key and camelCase fields would break `UPLOAD_ID_PATTERN` and the `upload_id`/`upload_url` contract callers and the skill use.
 - **`receipt.path` is sandboxed**: it reads nothing unless `SPLITWISE_INPUT_DIR` is set (a hosted runner never sets it, so a caller can't make the server upload its own files). Dir and target are both `realpath`-resolved and the target must stay inside; the bytes are read from the handle that was `stat`ed.
+- **v4 imported transactions use OAuth 1.0a, not the API key**: the v4 import endpoints (`/imported_transactions`, `/imported_transaction_sources`, `/wallet_card_accounts`) reject the personal API key AND a web session — they take only an OAuth 1.0a HMAC-SHA1 signature. `client.requestV4` signs each request with the four `SPLITWISE_OAUTH_*` values (the OPERATOR'S OWN registered consumer — `src/oauth.ts` holds no credentials and must never be pointed at another app's consumer secret). The query string is built with `percentEncode` so the signed bytes and the sent bytes match exactly (JSON:API `filter[removed]` brackets included). The v4 client sets `retry.count: 0`: an OAuth nonce is single-use, so a retry of the same signed request would be rejected as a replay. All four vars are needed together; with none set the import tools throw a typed `no_credential` error and nothing else is affected. **Credential isolation:** a per-user client (any injected `apiKey`/`oauth`) takes OAuth ONLY from `opts.oauth` — never the process env, which on a hosted server is the operator's — and values are never mixed across sources (`resolveOAuth`). The v4 JSON shape is undocumented; the one in `imports.ts`'s header comment is from a 2026-12-21 mitm capture: flat records in `data`, sources in `included.sources` (rows carry only `related_resources.source.id`), cursor in `meta.page.next`, and `unsplittable` on rows Splitwise won't split. A create with `imported_transaction_id` reports `imported_transaction_linked` from the returned `transaction_id` and warns (never throws) when unlinked.
 - **`manifest.json` tool list**: nothing generates it. `tests/index.test.ts` (`checkManifestRoster`) asserts it matches the registered tools — add new tools in both places.
 - **The `.mcpb` is an allowlist**: there is no `.mcpbignore`, so `mcp-publish` packs `manifest.json`, `package.json`, `dist/bundle.js` and `LICENSE`. The bundle is self-contained (the boot suite runs it without `node_modules`); anything else it ever needs at runtime goes in the manifest's `mcpb_include`.
 - **Plugin files**: `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` are for Claude Code plugin distribution — not part of the MCP runtime.

@@ -100,11 +100,13 @@ export function compactGroup(raw: unknown): Dict {
  *
  * `receipt` survives when there IS one: a receipt is evidence, and
  * `sw_get_receipt` needs the id. The repeat/reminder/transaction block goes —
- * eleven near-constant fields (`repeats`, `repeat_interval`, `email_reminder`,
+ * near-constant fields (`repeats`, `repeat_interval`, `email_reminder`,
  * `email_reminder_in_advance`, `next_repeat`, `transaction_method`,
- * `transaction_confirmed`, `transaction_id`, `transaction_status`,
- * `expense_bundle_id`, `creation_method`) that were `false`/`null`/`"offline"`
- * on every expense in a live account.
+ * `transaction_confirmed`, `transaction_status`, `expense_bundle_id`,
+ * `creation_method`) that were `false`/`null`/`"offline"` on every expense in
+ * a live account — EXCEPT `transaction_id` when set: it is the id of the
+ * imported bank/card transaction the expense logged, which is how a
+ * reconciliation tells a logged transaction from an unlogged one.
  */
 export function compactExpense(raw: unknown): Dict {
   const e = asRecord(raw) ?? {};
@@ -143,7 +145,13 @@ export function compactExpense(raw: unknown): Dict {
     // A receipt is evidence; `sw_get_receipt` is how a caller fetches it.
     // Always stated: "no receipt" is a fact a reconciliation acts on.
     has_receipt: hasReceipt(e),
+    transaction_id: importedTransactionId(e),
   });
+}
+
+/** The imported transaction this expense logged, when it logged one (null/'' otherwise). */
+function importedTransactionId(e: Dict): unknown {
+  return typeof e.transaction_id === 'string' && e.transaction_id !== '' ? e.transaction_id : undefined;
 }
 
 function hasReceipt(e: Dict): boolean {
@@ -171,6 +179,7 @@ export function rowExpense(raw: unknown): Dict {
     deleted_by: e.deleted_at ? nameOf(asRecord(e.deleted_by)) : undefined,
     comments_count: e.comments_count,
     has_receipt: hasReceipt(e),
+    transaction_id: importedTransactionId(e),
   });
 }
 

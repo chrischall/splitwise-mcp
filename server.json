@@ -36,6 +36,34 @@
           "isRequired": false,
           "format": "string",
           "isSecret": false
+        },
+        {
+          "name": "SPLITWISE_OAUTH_CONSUMER_KEY",
+          "description": "Imported-transaction tools only. Your OWN registered Splitwise OAuth 1.0a consumer key (all four OAuth vars needed; unset disables the feature)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "SPLITWISE_OAUTH_CONSUMER_SECRET",
+          "description": "Consumer secret paired with SPLITWISE_OAUTH_CONSUMER_KEY",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "SPLITWISE_OAUTH_TOKEN",
+          "description": "Your OAuth 1.0a access token for the import feature",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "SPLITWISE_OAUTH_TOKEN_SECRET",
+          "description": "Token secret paired with SPLITWISE_OAUTH_TOKEN",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
         }
       ]
     }

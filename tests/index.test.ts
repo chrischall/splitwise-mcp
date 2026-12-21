@@ -16,6 +16,7 @@ import { registerReceiptTools } from '../src/tools/receipts.js';
 import { registerUtilityTools } from '../src/tools/utilities.js';
 import { registerUploadTools } from '../src/tools/uploads.js';
 import { registerBatchTools } from '../src/tools/batch.js';
+import { registerImportTools } from '../src/tools/imports.js';
 
 // Verify the tool registry covers all expected tools: every registrar on one
 // server, read back through `tools/list` (annotations and _meta included).
@@ -32,6 +33,7 @@ const expected = [
   'sw_undelete_expense', 'sw_attach_receipt', 'sw_get_receipt', 'sw_get_upload_url',
   'sw_get_notifications', 'sw_get_categories', 'sw_get_currencies',
   'sw_get_comments', 'sw_create_comment', 'sw_delete_comment',
+  'sw_list_imported_transactions', 'sw_list_imported_transaction_sources', 'sw_list_wallet_card_accounts',
   'sw_confirm', 'sw_batch',
 ];
 
@@ -48,6 +50,7 @@ describe('tool registry', () => {
       registerReceiptTools(server, client);
       registerUtilityTools(server, client);
       registerUploadTools(server, client);
+      registerImportTools(server, client);
       registerHealthcheckTools(server, client);
       registerBatchTools(server, client);
     });
