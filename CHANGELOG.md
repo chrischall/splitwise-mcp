@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.1](https://github.com/chrischall/splitwise-mcp/compare/v3.10.0...v3.10.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **expenses:** refuse linking an existing expense to an imported transaction ([#306](https://github.com/chrischall/splitwise-mcp/issues/306)) ([91d258b](https://github.com/chrischall/splitwise-mcp/commit/91d258bcc3cd9414e6eaa9dfe86098b8b2cf0ca6))
+
 ## [3.10.0](https://github.com/chrischall/splitwise-mcp/compare/v3.9.0...v3.10.0) (2026-12-21)
 
 
