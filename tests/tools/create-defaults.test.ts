@@ -252,6 +252,7 @@ describe('sw_create_expense defaults', () => {
       const text = (result.content as Array<{ text: string }>)[0].text;
       expect(text).toMatch(/cannot link an existing expense/i);
       expect(text).toContain('sw_create_expense');
+      expect(text).toMatch(/marker/);
       expect(mockRequest).not.toHaveBeenCalled();
     });
 

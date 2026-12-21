@@ -45,12 +45,25 @@ import { moneyMeta } from './hints.js';
 //     { imported_transaction_id }, { imported_transaction }, { transaction: { id } }
 //       -> 400 "Unrecognized parameter"
 //     { transaction_id }, with or without transaction_method -> 200, ignored
+//     (same answers signed with OAuth as with the API key)
+//   POST v3 /create_expense { id: <existing>, ... } -> 400 "Unrecognized parameter"
+//   POST v4 /imported_transactions/expenses  (the app's quick split)
+//     { data: [{ imported_transaction_id, attributes: { expense_relationship_id:
+//       <group id>, expense_relationship_type: 'group' } }] }
+//       -> creates a NEW linked expense for the full amount; an expense_id naming
+//          an existing one is ignored
 //   PATCH v4 /imported_transactions/{id}, any body tried -> 404
 //   DELETE v4 /imported_transactions/{id} (to discard it) -> 404
 //
 // So an EXISTING expense cannot be linked and a row cannot be discarded by any
 // route found. The iOS app (26.12.2) offers neither action. What sets
 // `discarded_at` on removed rows is unknown.
+//
+// Workaround: a separate linked "marker" expense in a group with only the user
+// in it. Cost 0.01, since 0.00 is refused ("You must enter an amount"). The row
+// is logged while the marker is live. Deleting a linked expense makes the row
+// unlogged again on the LIST; the single-row GET goes on naming the deleted
+// expense, so do not read link state from it.
 
 type Dict = Record<string, unknown>;
 

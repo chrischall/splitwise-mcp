@@ -176,7 +176,8 @@ function withImportLink(result: unknown, importedId: unknown): unknown {
 const LINK_ON_UPDATE_ERROR =
   'Splitwise cannot link an existing expense to an imported transaction; nothing was changed. ' +
   'It only links one when the expense is created: sw_create_expense with imported_transaction_id. ' +
-  'To get this expense linked, it has to be deleted and recreated, which notifies its participants again and leaves its comments and receipt behind — ask the user first.';
+  'To clear the transaction without touching this expense, the user can log it with a separate $0.01 linked "marker" expense in a group that has only them in it. ' +
+  'Deleting this expense and recreating it linked also works, but notifies its participants again and leaves its comments and receipt behind. Ask the user before doing either.';
 
 /** The body the confirmation preview shows: the fields, plus the file's identity in place of its bytes. */
 function previewBody(body: Record<string, unknown>, receipt: LoadedReceipt | undefined) {

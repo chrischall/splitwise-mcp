@@ -110,9 +110,17 @@ These wrap Splitwise's **v4** import API — the "Add from bank" feed in the iOS
 
 | Tool | Description |
 |------|-------------|
-| `sw_list_imported_transactions(view?, include_removed?, unlogged_only?, cursor?)` | List imported bank/card transactions (removed ones excluded unless `include_removed`, which returns them as only `{id, discarded_at}`). `compact` returns `{id, date, name, amount, currency_code, status, category_id, source: {provider, institution, account, last_four}, unsplittable?}` — skip rows with `unsplittable`, Splitwise won't split them; page with `next_cursor`. For "what have I not logged yet" pass `unlogged_only: true` (hand-entered expenses are not linked, so check for a same-cost expense first; if there is one, the transaction is already accounted for — do not create another. Splitwise cannot link it afterwards, so it keeps showing as unlogged; only offer to delete and recreate it linked if the user asks, since that notifies everyone again and leaves its comments and receipt behind). Log a new one with `sw_create_expense(..., imported_transaction_id: <id>)` |
+| `sw_list_imported_transactions(view?, include_removed?, unlogged_only?, cursor?)` | List imported bank/card transactions (removed ones excluded unless `include_removed`, which returns them as only `{id, discarded_at}`). `compact` returns `{id, date, name, amount, currency_code, status, category_id, source: {provider, institution, account, last_four}, unsplittable?}` — skip rows with `unsplittable`, Splitwise won't split them; page with `next_cursor`. For "what have I not logged yet" pass `unlogged_only: true` (hand-entered expenses are not linked, so check for a same-cost expense first; if there is one, the transaction is already accounted for — do not create another. Splitwise cannot link it afterwards, so it keeps showing as unlogged; see **Clearing a transaction whose expense already exists** below). Log a new one with `sw_create_expense(..., imported_transaction_id: <id>)` |
 | `sw_list_imported_transaction_sources()` | List connected sources — provider (e.g. Plaid), institution, account, last four, last import time |
 | `sw_list_wallet_card_accounts()` | List Splitwise Wallet card accounts |
+
+**Clearing a transaction whose expense already exists.** An existing expense cannot be linked. If the user wants the transaction to stop showing as unlogged, offer a *marker* expense, and create one only if they agree:
+
+1. Use a group that has **only the user** in it. Check the members with `sw_get_group`; if there is no such group, offer to create one (`sw_create_group`, e.g. "Bank markers"). Never put a marker in a shared group: it would charge and notify the others.
+2. `sw_create_expense(group_id: <solo group>, description: "Bank marker: <name>", details: "Logged as expense <real expense id>", cost: "0.01", split_equally: true, imported_transaction_id: <id>)`. Splitwise refuses a cost of 0.00.
+3. Check `imported_transaction_linked: true` in the reply. Use `sw_batch` for several.
+
+The real expense is untouched. The marker has to stay: deleting it makes the transaction unlogged again. Each one adds $0.01 to the user's own Splitwise expenses. The alternative, deleting the real expense and recreating it with `imported_transaction_id`, notifies everyone again and leaves its comments and receipt behind.
 
 <!-- fleet:context-groups -->
 ## In context groups
