@@ -241,4 +241,45 @@ describe('sw_create_expense defaults', () => {
       expect(parseToolResult<Record<string, unknown>>(result)).not.toHaveProperty('imported_transaction_linked');
     });
   });
+  // Linking a hand-entered expense: sw_update_expense sends the id to
+  // /update_expense and reports the link from the returned transaction_id.
+  describe('sw_update_expense imported_transaction_id', () => {
+    function updated(expense: Record<string, unknown>) {
+      mockRequest.mockImplementation(async (method: string, path: string) => {
+        if (method === 'GET' && path.startsWith('/get_expense/')) return { expense: { id: 77, deleted_at: null } } as never;
+        if (method === 'POST') return { expenses: [{ id: 77, deleted_at: null, ...expense }] } as never;
+        return {} as never;
+      });
+    }
+    const postedTo = () => mockRequest.mock.calls.find((c) => c[0] === 'POST') as unknown as [string, string, Record<string, unknown>];
+
+    it('sends only the link to /update_expense and reports imported_transaction_linked:true', async () => {
+      updated({ transaction_id: 'txn-uuid-2', transaction_method: 'imported_transaction' });
+      const { result, phase1 } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, imported_transaction_id: 'txn-uuid-2' });
+      expect(result.isError).toBeFalsy();
+      const [, path, body] = postedTo();
+      expect(path).toBe('/update_expense/77');
+      expect(body).toEqual({ imported_transaction_id: 'txn-uuid-2' });
+      expect(String(phase1.preview.action)).toMatch(/link imported transaction txn-uuid-2/);
+      const out = parseToolResult<Record<string, unknown>>(result);
+      expect(out.imported_transaction_linked).toBe(true);
+      expect(out).not.toHaveProperty('warning');
+    });
+
+    it('warns, without failing, when Splitwise updated the expense but did not link it', async () => {
+      updated({ transaction_id: null, transaction_method: 'offline' });
+      const { result } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, imported_transaction_id: 'txn-uuid-2' });
+      expect(result.isError).toBeFalsy();
+      const out = parseToolResult<Record<string, unknown>>(result);
+      expect(out.imported_transaction_linked).toBe(false);
+      expect(String(out.warning)).toMatch(/updated expense 77.*not linked.*txn-uuid-2/i);
+      expect(String(out.warning)).not.toMatch(/create it again/);
+    });
+
+    it('adds nothing to an ordinary update', async () => {
+      updated({});
+      const { result } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, description: 'x' });
+      expect(parseToolResult<Record<string, unknown>>(result)).not.toHaveProperty('imported_transaction_linked');
+    });
+  });
 });
