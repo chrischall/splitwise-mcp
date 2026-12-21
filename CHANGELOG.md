@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.4](https://github.com/chrischall/splitwise-mcp/compare/v3.7.3...v3.7.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** bump unpdf from 3.0.0 to 3.1.0 in the production-dependencies group ([#296](https://github.com/chrischall/splitwise-mcp/issues/296)) ([4b143de](https://github.com/chrischall/splitwise-mcp/commit/4b143de0ea16365df9afe22bbd7df1671d093646))
+
 ## [3.7.3](https://github.com/chrischall/splitwise-mcp/compare/v3.7.2...v3.7.3) (2026-12-18)
 
 
