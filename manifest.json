@@ -35,7 +35,11 @@
       "env": {
         "SPLITWISE_API_KEY": "${user_config.splitwise_api_key}",
         "SPLITWISE_OUTPUT_DIR": "${user_config.splitwise_output_dir}",
-        "SPLITWISE_INPUT_DIR": "${user_config.splitwise_input_dir}"
+        "SPLITWISE_INPUT_DIR": "${user_config.splitwise_input_dir}",
+        "SPLITWISE_OAUTH_CONSUMER_KEY": "${user_config.splitwise_oauth_consumer_key}",
+        "SPLITWISE_OAUTH_CONSUMER_SECRET": "${user_config.splitwise_oauth_consumer_secret}",
+        "SPLITWISE_OAUTH_TOKEN": "${user_config.splitwise_oauth_token}",
+        "SPLITWISE_OAUTH_TOKEN_SECRET": "${user_config.splitwise_oauth_token_secret}"
       }
     }
   },
@@ -58,6 +62,34 @@
       "title": "Receipt Upload Directory",
       "description": "Optional. Lets receipt.path read files from this directory (and nowhere else) when attaching receipts. Leave blank to accept receipts only as base64.",
       "required": false
+    },
+    "splitwise_oauth_consumer_key": {
+      "type": "string",
+      "title": "OAuth Consumer Key (imported transactions)",
+      "description": "Optional. For the imported-transaction tools only. Your OWN registered Splitwise OAuth 1.0a consumer key. Leave all four OAuth fields blank to disable the import feature. Do not use another app's credentials.",
+      "required": false,
+      "sensitive": true
+    },
+    "splitwise_oauth_consumer_secret": {
+      "type": "string",
+      "title": "OAuth Consumer Secret (imported transactions)",
+      "description": "Optional. The consumer secret paired with your OAuth consumer key.",
+      "required": false,
+      "sensitive": true
+    },
+    "splitwise_oauth_token": {
+      "type": "string",
+      "title": "OAuth Access Token (imported transactions)",
+      "description": "Optional. Your OAuth 1.0a access token for the import feature.",
+      "required": false,
+      "sensitive": true
+    },
+    "splitwise_oauth_token_secret": {
+      "type": "string",
+      "title": "OAuth Access Token Secret (imported transactions)",
+      "description": "Optional. The token secret paired with your OAuth access token.",
+      "required": false,
+      "sensitive": true
     }
   },
   "tools": [
@@ -172,6 +204,18 @@
     {
       "name": "sw_get_categories",
       "description": "List expense categories"
+    },
+    {
+      "name": "sw_list_imported_transactions",
+      "description": "List bank/card transactions imported into Splitwise (OAuth import credential required)"
+    },
+    {
+      "name": "sw_list_imported_transaction_sources",
+      "description": "List connected imported-transaction sources — Plaid banks and Wallet cards (OAuth import credential required)"
+    },
+    {
+      "name": "sw_list_wallet_card_accounts",
+      "description": "List Splitwise Wallet card accounts (OAuth import credential required)"
     },
     {
       "name": "sw_healthcheck",

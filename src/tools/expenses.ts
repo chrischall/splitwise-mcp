@@ -298,7 +298,7 @@ export function registerExpenseTools(server: McpServer, client: SplitwiseClient)
     _meta: moneyMeta('change', { aliases: EXPENSE_WRITE_ALIASES }),
     name: 'sw_create_expense',
     description:
-      `Create a Splitwise expense. Splits: split_equally:true (you paid, everyone in the group owes an equal part); split:"equal" with paid_by (someone — e.g. the other parent — paid, split equally among split_among or the whole group); or a users array for custom per-person splits (paid_share and owed_share as decimal strings like "25.00"). cost must be a decimal string. Pass category by name (or category_id); with neither, the most common category of similar expenses in the group is used and shown in the preview as inferred_category. The preview also lists possible_duplicates — expenses in the group, live or deleted, with the same cost, a similar description and a date within a day; check them before confirming. Pass receipt to attach an image or PDF in the same call. This puts charges on every participant's balance and notifies them. In sw_batch it produces expense_id.`,
+      `Create a Splitwise expense. Splits: split_equally:true (you paid, everyone in the group owes an equal part); split:"equal" with paid_by (someone — e.g. the other parent — paid, split equally among split_among or the whole group); or a users array for custom per-person splits (paid_share and owed_share as decimal strings like "25.00"). cost must be a decimal string. Pass category by name (or category_id); with neither, the most common category of similar expenses in the group is used and shown in the preview as inferred_category. The preview also lists possible_duplicates — expenses in the group, live or deleted, with the same cost, a similar description and a date within a day; check them before confirming. Pass receipt to attach an image or PDF in the same call. To log an imported bank/card transaction (from sw_list_imported_transactions), pass its id as imported_transaction_id so Splitwise marks it used. This puts charges on every participant's balance and notifies them. In sw_batch it produces expense_id.`,
     inputSchema: z.object({
       group_id: z.number().describe('Group to add expense to (use 0 for no group)'),
       description: z.string().describe('Short description of the expense'),
@@ -338,6 +338,11 @@ export function registerExpenseTools(server: McpServer, client: SplitwiseClient)
         .describe('Category by name, e.g. "Education" or "Medical expenses" (any case). Mutually exclusive with category_id. Omit both and the most common category of similar expenses in the group is used.')
         .optional(),
       details: z.string().describe('Notes').optional(),
+      imported_transaction_id: z
+        .string()
+        .min(1)
+        .describe('Link this expense to an imported bank/card transaction (its id from sw_list_imported_transactions), so Splitwise marks that transaction as logged. The cost, date and description still come from the fields above — set them to match the transaction.')
+        .optional(),
       receipt: receiptParam,
     }),
     plan: async (args) => {

@@ -11,6 +11,29 @@ env:
     help: >-
       Your Splitwise API key. Register an app at
       https://secure.splitwise.com/apps/register and copy its API key.
+  # Imported-transaction tools (sw_list_imported_transactions and friends) only.
+  # The v4 import API accepts neither the API key above nor a web session —
+  # only an OAuth 1.0a signature from your OWN registered consumer. All four are
+  # needed together; leave them unset to disable the feature. Never use another
+  # application's consumer credentials.
+  - name: SPLITWISE_OAUTH_CONSUMER_KEY
+    secret: true
+    required: false
+    help: >-
+      Imported transactions only. Your own registered Splitwise OAuth 1.0a
+      consumer key.
+  - name: SPLITWISE_OAUTH_CONSUMER_SECRET
+    secret: true
+    required: false
+    help: Consumer secret paired with SPLITWISE_OAUTH_CONSUMER_KEY.
+  - name: SPLITWISE_OAUTH_TOKEN
+    secret: true
+    required: false
+    help: Your OAuth 1.0a access token for the import feature.
+  - name: SPLITWISE_OAUTH_TOKEN_SECRET
+    secret: true
+    required: false
+    help: Token secret paired with SPLITWISE_OAUTH_TOKEN.
 examples:
   - prompt: Who do I owe money to on Splitwise right now, and how much?
     note: Reads your friend balances; changes nothing.
@@ -18,6 +41,10 @@ examples:
     note: Lists the group's expenses for a date range.
   - prompt: What's the outstanding balance between members of my apartment group?
     note: Reads the group's members and balances.
+  - prompt: Show me the bank transactions Splitwise imported that I haven't logged yet.
+    note: >-
+      Lists imported transactions via the OAuth import path; needs the
+      SPLITWISE_OAUTH_* credentials configured.
 egress:
   allow:
     # Only hosts the SERVER process actually fetches. Hosts that appear

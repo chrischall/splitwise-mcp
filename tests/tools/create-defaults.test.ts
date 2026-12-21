@@ -199,4 +199,21 @@ describe('sw_create_expense defaults', () => {
       expect(result.isError).toBeFalsy();
     });
   });
+
+  // Logging an imported bank/card transaction: the id rides through to the
+  // create_expense body so Splitwise links the two and marks it used.
+  describe('imported_transaction_id', () => {
+    it('is sent in the create body so Splitwise links the transaction', async () => {
+      fake();
+      const { result } = await confirmedCall(harness, mockRequest, 'sw_create_expense', {
+        group_id: 5,
+        description: 'Blue Bottle Coffee',
+        cost: '42.50',
+        split_equally: true,
+        imported_transaction_id: 'txn-uuid-1',
+      });
+      expect(result.isError).toBeFalsy();
+      expect(posted()).toMatchObject({ imported_transaction_id: 'txn-uuid-1', description: 'Blue Bottle Coffee' });
+    });
+  });
 });
