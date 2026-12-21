@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.9.0](https://github.com/chrischall/splitwise-mcp/compare/v3.8.0...v3.9.0) (2026-12-21)
+
+
+### Features
+
+* **imports:** add an unlogged-only filter for imported transactions ([#302](https://github.com/chrischall/splitwise-mcp/issues/302)) ([4dea797](https://github.com/chrischall/splitwise-mcp/commit/4dea797a0277e7a7bf3375207334b1e7589e4746))
+
 ## [3.8.0](https://github.com/chrischall/splitwise-mcp/compare/v3.7.4...v3.8.0) (2026-12-21)
 
 
