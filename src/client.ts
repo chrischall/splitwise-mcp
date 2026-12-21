@@ -49,40 +49,44 @@ const OAUTH_HINT =
   'Do not use another application\'s consumer credentials.';
 
 /**
- * Resolve the four OAuth values from injected options (the hosted per-user
- * seam) or the environment, returning either the complete credential or a
- * typed error describing what is missing — deferred to request time exactly
- * like the API key, so the server still boots with none set. Never returns a
- * partial credential, and never puts a secret in the error.
+ * Resolve the OAuth import credential from EXACTLY ONE source, returning either
+ * the complete credential or a typed error naming what is missing — deferred
+ * to request time like the API key, so the server still boots with none set.
+ *
+ * - `perUser` (the hosted seam: the client was built with an injected apiKey
+ *   and/or oauth): only `injected` counts. The process env is never read,
+ *   because on a hosted server it belongs to the operator, and falling back to
+ *   it would sign every user's import calls as the operator's account.
+ * - otherwise (stdio, no options): only the env counts.
+ *
+ * Values are never mixed across the two, and no secret appears in an error.
  */
-function resolveOAuth(injected: Partial<OAuthCredentials> | undefined): {
+function resolveOAuth(
+  perUser: boolean,
+  injected: Partial<OAuthCredentials> | undefined,
+): {
   creds: OAuthCredentials | null;
   source: 'injected' | 'env' | null;
   error: McpToolError | null;
 } {
   const keys = Object.keys(OAUTH_ENV) as (keyof OAuthCredentials)[];
+  const source = perUser ? ('injected' as const) : ('env' as const);
   // deferredEnv keeps secrets verbatim (trim: false) and treats
   // blank/undefined/null/${...} placeholders as unset.
-  const resolved = keys.map((k) => {
-    const value = injected?.[k];
-    return value !== undefined && value !== ''
-      ? { key: k, value, source: 'injected' as const }
-      : { key: k, value: deferredEnv(OAUTH_ENV[k], { trim: false }).value, source: 'env' as const };
-  });
+  const values = keys.map((k) => ({
+    key: k,
+    value: perUser ? injected?.[k] || undefined : deferredEnv(OAUTH_ENV[k], { trim: false }).value,
+  }));
 
-  const present = resolved.filter((r) => r.value);
-  if (present.length === 0) {
+  const missing = values.filter((v) => !v.value).map((v) => OAUTH_ENV[v.key]);
+  if (missing.length === keys.length) {
     return {
       creds: null,
       source: null,
-      error: new McpToolError('Splitwise OAuth credentials are not configured', {
-        kind: 'no_credential',
-        hint: OAUTH_HINT,
-      }),
+      error: new McpToolError('Splitwise OAuth credentials are not configured', { kind: 'no_credential', hint: OAUTH_HINT }),
     };
   }
-  if (present.length < keys.length) {
-    const missing = resolved.filter((r) => !r.value).map((r) => OAUTH_ENV[r.key]);
+  if (missing.length > 0) {
     return {
       creds: null,
       source: null,
@@ -93,11 +97,7 @@ function resolveOAuth(injected: Partial<OAuthCredentials> | undefined): {
       }),
     };
   }
-
-  const creds = Object.fromEntries(resolved.map((r) => [r.key, r.value])) as unknown as OAuthCredentials;
-  // 'injected' only when every value came from the options seam; any env value
-  // makes it 'env'. A LABEL for the healthcheck, never a secret.
-  const source = resolved.every((r) => r.source === 'injected') ? 'injected' : 'env';
+  const creds = Object.fromEntries(values.map((v) => [v.key, v.value])) as unknown as OAuthCredentials;
   return { creds, source, error: null };
 }
 
@@ -222,9 +222,11 @@ export class SplitwiseClient {
    * origin (the HTTP integration tests' fake Splitwise); it defaults to the
    * real API.
    *
-   * `oauth` injects the OAuth 1.0a import credential the same per-user way, and
-   * `v4BaseUrl` points the import client at a fake origin for tests. Both default
-   * to env/real exactly as the API key does.
+   * `oauth` injects the OAuth 1.0a import credential per user. Unlike the API
+   * key it has NO env fallback on a per-user client (any injected `apiKey` or
+   * `oauth`): the env belongs to the operator — see `resolveOAuth`. Only the
+   * option-less stdio client reads `SPLITWISE_OAUTH_*`. `v4BaseUrl` points the
+   * import client at a fake origin for tests.
    */
   constructor(opts?: {
     apiKey?: string;
@@ -260,7 +262,10 @@ export class SplitwiseClient {
 
     this.api = this.buildApiClient(opts?.baseUrl ?? BASE_URL, true);
 
-    const oauth = resolveOAuth(opts?.oauth);
+    // A client given any injected credential is a per-user client: its OAuth
+    // credential may only come from `opts.oauth`, never the operator's env.
+    const perUser = opts?.apiKey !== undefined || opts?.oauth !== undefined;
+    const oauth = resolveOAuth(perUser, opts?.oauth);
     this.oauthCreds = oauth.creds;
     this.oauthSource = oauth.source;
     this.oauthError = oauth.error;

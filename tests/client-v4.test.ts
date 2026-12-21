@@ -69,6 +69,51 @@ describe('SplitwiseClient.requestV4 (OAuth 1.0a import path)', () => {
     await expect(client.requestV4('GET', '/imported_transactions')).rejects.toThrow(/SPLITWISE_OAUTH_TOKEN/);
   });
 
+  // A hosted deployment builds one client per user with that user's apiKey
+  // injected. If the operator also set SPLITWISE_OAUTH_* in the process env for
+  // themselves, a per-user client must NOT fall back to it — that would hand
+  // every user the operator's bank transactions.
+  describe('credential isolation', () => {
+    const ENV = {
+      SPLITWISE_OAUTH_CONSUMER_KEY: 'env-ck',
+      SPLITWISE_OAUTH_CONSUMER_SECRET: 'env-cs',
+      SPLITWISE_OAUTH_TOKEN: 'env-tok',
+      SPLITWISE_OAUTH_TOKEN_SECRET: 'env-ts',
+    };
+    beforeEach(() => {
+      for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('a per-user client (injected apiKey) never signs with the env OAuth credential', async () => {
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse({ data: [] }));
+      vi.stubGlobal('fetch', mockFetch);
+      const client = new SplitwiseClient({ apiKey: 'user-b-key' });
+      await expect(client.requestV4('GET', '/imported_transactions')).rejects.toMatchObject({ kind: 'no_credential' });
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(client.describeImportCredential()).toEqual({ source: null, configured: false });
+    });
+
+    it('never completes a partly injected credential from env', async () => {
+      const client = new SplitwiseClient({ apiKey: 'k', oauth: { consumerKey: 'ck', consumerSecret: 'cs' } });
+      await expect(client.requestV4('GET', '/imported_transactions')).rejects.toThrow(
+        /missing SPLITWISE_OAUTH_TOKEN, SPLITWISE_OAUTH_TOKEN_SECRET/,
+      );
+    });
+
+    it('the stdio client (no options) reads the env credential', async () => {
+      const mockFetch = vi.fn().mockResolvedValue(jsonResponse({ data: [] }));
+      vi.stubGlobal('fetch', mockFetch);
+      const client = new SplitwiseClient();
+      await client.requestV4('GET', '/imported_transactions');
+      const auth = (mockFetch.mock.calls[0][1].headers as Record<string, string>).Authorization;
+      expect(auth).toContain('oauth_consumer_key="env-ck"');
+      expect(client.describeImportCredential()).toEqual({ source: 'env', configured: true });
+    });
+  });
+
   it('reports its import-credential source as a label, never the secret', () => {
     const configured = new SplitwiseClient({ apiKey: 'k', oauth: OAUTH });
     expect(configured.describeImportCredential()).toEqual({ source: 'injected', configured: true });

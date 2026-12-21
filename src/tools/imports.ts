@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { asArray, asRecord, minifiedResult } from '@chrischall/mcp-utils';
+import { asArray, asRecord } from '@chrischall/mcp-utils';
 import type { SplitwiseClient } from '../client.js';
 import { UNTRUSTED_DESCRIPTION_SUFFIX, swUntrustedResult } from './_untrusted.js';
 import { moneyMeta } from './hints.js';
@@ -10,43 +10,73 @@ import { moneyMeta } from './hints.js';
 // accept only an OAuth 1.0a signature, so they go through client.requestV4,
 // which signs with the operator's OWN registered consumer (see src/oauth.ts).
 //
-// The v4 payload shape is not part of the documented API; it was mapped from
-// the app's own traffic. So the extractors below are deliberately lenient:
-// they read the list from whichever key carries it and the forward cursor from
-// either a JSON:API `links.next` or a top-level `next_cursor`, rather than
-// assuming one exact shape.
+// The payload shape is undocumented. It was read off the app's own traffic
+// (mitm capture 2026-12-21, Splitwise iOS 26.12.2):
+//
+//   GET /imported_transactions?filter[removed]=0  (100 per page)
+//   { data: [{ id, amount, category_id, currency_code, date, datetime, name,
+//              raw_name, status: 'pending'|'posted',
+//              related_resources: { source: { id } },
+//              unsplittable?: { title, detail } }],
+//     included: { sources: [<source>] },
+//     meta: { page: { next: '<opaque cursor>' } } }
+//
+//   GET /imported_transaction_sources
+//   { data: [{ id, uuid, provider, status, last_imported_at, created_at,
+//              updated_at, data: { institution_name, name, account_type,
+//              account_subtype, last_four, logo_asset, logo_asset_dark } }] }
+//
+// Records are flat (no JSON:API `attributes` nesting). The capture holds no
+// second-page request, so `page[after]` as the name the cursor goes back
+// under is from the earlier 2026-11-28 capture.
 
-/** The keys a v4 list response might carry its array under. */
-function listOf(data: unknown, keys: string[]): unknown[] {
-  const record = asRecord(data) ?? {};
-  for (const key of keys) {
-    const value = asArray(record[key]);
-    if (value) return value;
-  }
-  return [];
+type Dict = Record<string, unknown>;
+
+const pruned = (o: Dict): Dict => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+/** The response's `data` array (empty when absent). */
+function dataOf(data: unknown): unknown[] {
+  return asArray(asRecord(data)?.data) ?? [];
 }
 
-/** The `page[after]` cursor for the next page, from `links.next` or `next_cursor`. */
+/** The opaque forward cursor, `meta.page.next`. */
 function nextCursor(data: unknown): string | undefined {
-  const record = asRecord(data) ?? {};
-  const links = asRecord(record.links);
-  const next = links?.next ?? record.next_cursor;
-  if (typeof next !== 'string' || next === '') return undefined;
-  // A full URL in links.next: pull its page[after]; otherwise it is the cursor itself.
-  try {
-    const after = new URL(next).searchParams.get('page[after]');
-    if (after) return after;
-  } catch {
-    /* not a URL — treat the whole string as the cursor */
-  }
-  return next;
+  const next = asRecord(asRecord(asRecord(data)?.meta)?.page)?.next;
+  return typeof next === 'string' && next !== '' ? next : undefined;
+}
+
+/** A source as a reconciliation reads it: which bank/card, never its logos. */
+function compactSource(raw: unknown): Dict {
+  const s = asRecord(raw) ?? {};
+  const d = asRecord(s.data) ?? {};
+  return pruned({
+    id: s.id,
+    provider: s.provider,
+    status: s.status,
+    institution: d.institution_name,
+    account: d.name,
+    account_type: d.account_type,
+    account_subtype: d.account_subtype,
+    last_four: d.last_four,
+    last_imported_at: s.last_imported_at,
+  });
+}
+
+/** The row's source: resolved from `included.sources`, or just its id when it isn't there. */
+function sourceOf(t: Dict, sources: Map<unknown, unknown>): Dict | undefined {
+  const id = asRecord(asRecord(t.related_resources)?.source)?.id;
+  if (id === undefined) return undefined;
+  const s = sources.get(id);
+  if (!s) return { id };
+  const c = compactSource(s);
+  return pruned({ id: c.id, provider: c.provider, institution: c.institution, account: c.account, last_four: c.last_four });
 }
 
 /** One imported transaction, compacted to what a reconciliation needs. */
-function compactTransaction(raw: unknown): Record<string, unknown> {
+function compactTransaction(raw: unknown, sources: Map<unknown, unknown>): Dict {
   const t = asRecord(raw) ?? {};
-  const source = asRecord(asRecord(t.related_resources)?.source) ?? asRecord(t.source);
-  const out: Record<string, unknown> = {
+  const u = asRecord(t.unsplittable);
+  return pruned({
     id: t.id,
     date: t.date,
     name: t.name,
@@ -54,9 +84,11 @@ function compactTransaction(raw: unknown): Record<string, unknown> {
     currency_code: t.currency_code,
     status: t.status,
     category_id: t.category_id,
-    source: source?.provider ?? source ?? undefined,
-  };
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+    source: sourceOf(t, sources),
+    // Splitwise refuses to split these ("Not yet supported"): say so, so the
+    // model does not try to log one.
+    unsplittable: u ? [u.title, u.detail].filter((x) => typeof x === 'string' && x !== '').join(': ') : undefined,
+  });
 }
 
 export function registerImportTools(server: McpServer, client: SplitwiseClient): void {
@@ -64,7 +96,7 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
     'sw_list_imported_transactions',
     {
       description:
-        `List bank/card transactions imported into Splitwise (the iOS app's "Add from bank" feed) — the ones not yet turned into expenses included. Each row is a candidate to log with sw_create_expense, passing imported_transaction_id to link them so Splitwise marks the transaction as used. Removed transactions are excluded unless include_removed is true. Page with cursor (pass next_cursor from the previous call). Needs the OAuth import credential (SPLITWISE_OAUTH_*); without it the tool errors explaining how to set it up. ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
+        `List bank/card transactions imported into Splitwise (the iOS app's "Add from bank" feed) — the ones not yet turned into expenses included. Each row is a candidate to log with sw_create_expense (except rows marked unsplittable, which Splitwise will not split), passing imported_transaction_id to link them so Splitwise marks the transaction as used. Removed transactions are excluded unless include_removed is true. Page with cursor (pass next_cursor from the previous call). Needs the OAuth import credential (SPLITWISE_OAUTH_*); without it the tool errors explaining how to set it up. ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: moneyMeta('lookup', {
         aliases: ['imported transactions', 'bank transactions', 'card transactions', 'transactions to log', 'add from bank'],
@@ -72,7 +104,7 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
       inputSchema: z.object({
         view: z
           .enum(['compact', 'full'])
-          .describe('compact (default) returns {id, date, name, amount, currency_code, status, category_id, source} per transaction; "full" returns Splitwise\'s whole record (raw_name, datetime, related_resources).')
+          .describe('compact (default) returns {id, date, name, amount, currency_code, status, category_id, source: {id, provider, institution, account, last_four}, unsplittable?} per transaction; "full" returns Splitwise\'s whole records (raw_name, datetime, related_resources) plus the sources list.')
           .optional(),
         include_removed: z
           .boolean()
@@ -89,19 +121,18 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
       if (!include_removed) query['filter[removed]'] = '0';
       if (cursor !== undefined) query['page[after]'] = cursor;
       const data = await client.requestV4('GET', '/imported_transactions', query);
+      const rows = dataOf(data);
+      const included = asArray(asRecord(asRecord(data)?.included)?.sources) ?? [];
+      const next = nextCursor(data);
+      const tail = next !== undefined ? { next_cursor: next } : {};
 
       if (view === 'full') {
-        const next = nextCursor(data);
-        return swUntrustedResult({
-          imported_transactions: listOf(data, ['transactions', 'imported_transactions', 'data']),
-          ...(next !== undefined ? { next_cursor: next } : {}),
-        });
+        return swUntrustedResult({ imported_transactions: rows, sources: included, ...tail });
       }
-      const rows = listOf(data, ['transactions', 'imported_transactions', 'data']).map(compactTransaction);
-      const next = nextCursor(data);
+      const sources = new Map(included.map((s) => [asRecord(s)?.id, s] as const));
       return swUntrustedResult({
-        imported_transactions: rows,
-        ...(next !== undefined ? { next_cursor: next } : {}),
+        imported_transactions: rows.map((r) => compactTransaction(r, sources)),
+        ...tail,
       });
     },
   );
@@ -114,17 +145,20 @@ export function registerImportTools(server: McpServer, client: SplitwiseClient):
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: moneyMeta('lookup', { aliases: ['bank connections', 'linked accounts', 'transaction sources'] }),
     },
-    async () => swUntrustedResult(await client.requestV4('GET', '/imported_transaction_sources')),
+    async () => {
+      const data = await client.requestV4('GET', '/imported_transaction_sources');
+      return swUntrustedResult({ sources: dataOf(data).map(compactSource) });
+    },
   );
 
   server.registerTool(
     'sw_list_wallet_card_accounts',
     {
       description:
-        `List the user's Splitwise Wallet card accounts. Needs the OAuth import credential (SPLITWISE_OAUTH_*).`,
+        `List the user's Splitwise Wallet card accounts. Needs the OAuth import credential (SPLITWISE_OAUTH_*). ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: moneyMeta('lookup', { aliases: ['wallet cards', 'splitwise card'] }),
     },
-    async () => minifiedResult(await client.requestV4('GET', '/wallet_card_accounts')),
+    async () => swUntrustedResult(await client.requestV4('GET', '/wallet_card_accounts')),
   );
 }
