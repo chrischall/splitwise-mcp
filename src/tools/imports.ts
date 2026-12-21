@@ -17,7 +17,7 @@ import { moneyMeta } from './hints.js';
 //   GET /imported_transactions?filter[removed]=0  (100 per page)
 //   { data: [{ id, amount, category_id, currency_code, date, datetime, name,
 //              raw_name, status: 'pending'|'posted',
-//              related_resources: { source: { id } },
+//              related_resources: { source: { id }, expense?: { id } },
 //              unsplittable?: { title, detail } }],
 //     included: { sources: [<source>] },
 //     meta: { page: { next: '<opaque cursor>' } } }
@@ -34,6 +34,36 @@ import { moneyMeta } from './hints.js';
 // Checked live 2026-12-21 with an operator's own consumer: the two endpoints
 // above answer 200, while GET /wallet_card_accounts answers 401 to the same
 // credential (reason unknown).
+//
+// Logging a transaction. `related_resources.expense.id` is present once a row is
+// linked, on the list and on GET /imported_transactions/{id} (same row, `data`
+// being one object). What links a row, all checked live 2026-12-21:
+//
+//   POST v3 /create_expense  { ..., imported_transaction_id }  -> linked; the
+//     expense has transaction_id and transaction_method 'imported_transaction'
+//   POST v3 /update_expense/{id}
+//     { imported_transaction_id }, { imported_transaction }, { transaction: { id } }
+//       -> 400 "Unrecognized parameter"
+//     { transaction_id }, with or without transaction_method -> 200, ignored
+//     (same answers signed with OAuth as with the API key)
+//   POST v3 /create_expense { id: <existing>, ... } -> 400 "Unrecognized parameter"
+//   POST v4 /imported_transactions/expenses  (the app's quick split)
+//     { data: [{ imported_transaction_id, attributes: { expense_relationship_id:
+//       <group id>, expense_relationship_type: 'group' } }] }
+//       -> creates a NEW linked expense for the full amount; an expense_id naming
+//          an existing one is ignored
+//   PATCH v4 /imported_transactions/{id}, any body tried -> 404
+//   DELETE v4 /imported_transactions/{id} (to discard it) -> 404
+//
+// So an EXISTING expense cannot be linked and a row cannot be discarded by any
+// route found. The iOS app (26.12.2) offers neither action. What sets
+// `discarded_at` on removed rows is unknown.
+//
+// Workaround: a separate linked "marker" expense in a group with only the user
+// in it. Cost 0.01, since 0.00 is refused ("You must enter an amount"). The row
+// is logged while the marker is live. Deleting a linked expense makes the row
+// unlogged again on the LIST; the single-row GET goes on naming the deleted
+// expense, so do not read link state from it.
 
 type Dict = Record<string, unknown>;
 
@@ -103,8 +133,7 @@ const LOGGED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * The transaction ids live expenses are linked to, over the span `rows` covers.
- * The feed itself never says a row was logged; only the expense's
- * `transaction_id` does. Searched by update time, not expense date: the date
+ * Read from each expense's `transaction_id`. Searched by update time, not expense date: the date
  * can be edited to anything, but an expense cannot be older than its purchase.
  */
 async function loggedIds(client: SplitwiseClient, rows: unknown[]): Promise<{ ids: Set<unknown>; complete: boolean }> {

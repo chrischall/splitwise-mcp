@@ -187,7 +187,9 @@ To save calls on such a client: **`sw_confirm({confirmToken})`** finishes any pr
 
 ### Imported transactions
 
-The bank/card feed the iOS app shows under "Add from bank". These use Splitwise's undocumented v4 API, which rejects the API key, so they need the four `SPLITWISE_OAUTH_*` values above. To log a transaction, pass its `id` to `sw_create_expense` as `imported_transaction_id`; to mark an expense you already entered by hand as its log, pass it to `sw_update_expense` with that expense's `expense_id`.
+The bank/card feed the iOS app shows under "Add from bank". These use Splitwise's undocumented v4 API, which rejects the API key, so they need the four `SPLITWISE_OAUTH_*` values above. To log a transaction, pass its `id` to `sw_create_expense` as `imported_transaction_id`. Splitwise only links a transaction when the expense is created: an expense you already entered by hand cannot be linked, and no way to remove a transaction from the feed was found.
+
+To stop a transaction showing as unlogged when its expense already exists, log it with a separate "marker": a $0.01 expense in a group that has only you in it, created with that `imported_transaction_id` and a note naming the real expense. The real expense is not changed and nobody else is involved. Keep the marker, because deleting it makes the transaction unlogged again.
 
 | Tool | What it does |
 |------|-------------|

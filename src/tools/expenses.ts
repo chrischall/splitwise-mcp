@@ -148,14 +148,13 @@ async function sendExpenseWrite(
 }
 
 /**
- * After a create or update that passed `imported_transaction_id`, say whether
- * Splitwise actually linked it: the returned expense carries `transaction_id`
- * equal to the id sent. Unlinked is NOT thrown — the write already happened,
- * and an error invites the caller to repeat it (a create would duplicate the
- * expense) — but it must not read as a write that marked the bank transaction
- * used, so it carries a warning.
+ * After a create that passed `imported_transaction_id`, say whether Splitwise
+ * actually linked it: the returned expense carries `transaction_id` equal to
+ * the id sent. Unlinked is NOT thrown — the expense already exists, and an
+ * error invites the caller to create it again — but it must not read as a
+ * create that marked the bank transaction used, so it carries a warning.
  */
-function withImportLink(result: unknown, importedId: unknown, verb: 'created' | 'updated' = 'created'): unknown {
+function withImportLink(result: unknown, importedId: unknown): unknown {
   if (typeof importedId !== 'string') return result;
   const box = asRecord(result) ?? {};
   const expense = asRecord(asArray(box.expenses)?.[0]);
@@ -167,14 +166,18 @@ function withImportLink(result: unknown, importedId: unknown, verb: 'created' | 
       ? {}
       : {
           warning:
-            `Splitwise ${verb} expense ${String(expense?.id ?? '(unknown id)')} but it is not linked to imported transaction ${importedId}, ` +
-            'so the transaction will still show as unlogged in the bank feed. ' +
-            (verb === 'created'
-              ? 'Do not create it again — check the expense with sw_get_expense.'
-              : 'Splitwise may not accept a link on an existing expense — check it with sw_get_expense before retrying.'),
+            `Splitwise created expense ${String(expense?.id ?? '(unknown id)')} but it is not linked to imported transaction ${importedId}, ` +
+            'so the transaction will still show as unlogged in the bank feed. Do not create it again — check the expense with sw_get_expense.',
         }),
   };
 }
+
+/** Why sw_update_expense refuses `imported_transaction_id` (probes: the header of imports.ts). */
+const LINK_ON_UPDATE_ERROR =
+  'Splitwise cannot link an existing expense to an imported transaction; nothing was changed. ' +
+  'It only links one when the expense is created: sw_create_expense with imported_transaction_id. ' +
+  'To clear the transaction without touching this expense, the user can log it with a separate $0.01 linked "marker" expense in a group that has only them in it. ' +
+  'Deleting this expense and recreating it linked also works, but notifies its participants again and leaves its comments and receipt behind. Ask the user before doing either.';
 
 /** The body the confirmation preview shows: the fields, plus the file's identity in place of its bytes. */
 function previewBody(body: Record<string, unknown>, receipt: LoadedReceipt | undefined) {
@@ -443,7 +446,7 @@ export function registerExpenseTools(server: McpServer, client: SplitwiseClient)
     _meta: moneyMeta('change'),
     name: 'sw_update_expense',
     description:
-      'Edit an existing Splitwise expense. Provide expense_id and any fields to change. For custom split updates, the full users array must be provided (the API replaces the entire split). To attach or replace the receipt on an existing expense, pass expense_id and receipt alone. To mark an expense entered by hand as the log of an imported bank/card transaction (from sw_list_imported_transactions), pass expense_id and imported_transaction_id: the reply\'s imported_transaction_linked says whether Splitwise actually linked it (false comes with a warning). In sw_batch, many links go under one approval.',
+      'Edit an existing Splitwise expense. Provide expense_id and any fields to change. For custom split updates, the full users array must be provided (the API replaces the entire split). To attach or replace the receipt on an existing expense, pass expense_id and receipt alone. It cannot link an existing expense to an imported bank/card transaction: Splitwise only links one when the expense is created.',
     inputSchema: z.object({
       expense_id: z.number().describe('ID of the expense to update'),
       description: z.string().optional(),
@@ -462,23 +465,22 @@ export function registerExpenseTools(server: McpServer, client: SplitwiseClient)
       imported_transaction_id: z
         .string()
         .min(1)
-        .describe('Link this existing expense to an imported bank/card transaction (its id from sw_list_imported_transactions), so Splitwise marks that transaction as logged. Changes no other field unless you pass it too.')
+        .describe('Not supported: always refused. Splitwise links an imported transaction only through sw_create_expense.')
         .optional(),
       receipt: receiptParam,
     }),
     plan: async (args) => {
       const { expense_id } = args;
+      // Refused, not left out of the schema: zod would strip an unknown key and
+      // send an update that changes nothing but may still notify people.
+      if (args.imported_transaction_id !== undefined) throw new Error(LINK_ON_UPDATE_ERROR);
       const body = buildExpenseBody(args as Record<string, unknown>);
       const receipt = args.receipt ? await loadReceipt(args.receipt, client) : undefined;
       await assertNotDeleted(client, expense_id);
       return {
         gate: {
           action: 'expense.update',
-          summary:
-            `Update Splitwise expense ${expense_id}` +
-            (receipt ? ` (attach receipt ${receipt.filename})` : '') +
-            (typeof body.imported_transaction_id === 'string' ? ` (link imported transaction ${body.imported_transaction_id})` : '') +
-            ' — notifies group members',
+          summary: `Update Splitwise expense ${expense_id}${receipt ? ` (attach receipt ${receipt.filename})` : ''} — notifies group members`,
           ...SINGLE_ACCOUNT,
           target: expense_id,
           request: { method: 'POST', path: `/update_expense/${expense_id}`, body: previewBody(body, receipt) },
@@ -487,14 +489,10 @@ export function registerExpenseTools(server: McpServer, client: SplitwiseClient)
       };
     },
     execute: async ({ expense_id, body, receipt }) =>
-      withImportLink(
-        withPostState(
-          await explainForbidden(client, expense_id, () =>
-            sendExpenseWrite(client, `/update_expense/${expense_id}`, body, receipt, expense_id),
-          ),
+      withPostState(
+        await explainForbidden(client, expense_id, () =>
+          sendExpenseWrite(client, `/update_expense/${expense_id}`, body, receipt, expense_id),
         ),
-        body.imported_transaction_id,
-        'updated',
       ),
     render: minifiedResult,
   }));

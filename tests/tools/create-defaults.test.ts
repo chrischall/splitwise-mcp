@@ -241,44 +241,27 @@ describe('sw_create_expense defaults', () => {
       expect(parseToolResult<Record<string, unknown>>(result)).not.toHaveProperty('imported_transaction_linked');
     });
   });
-  // Linking a hand-entered expense: sw_update_expense sends the id to
-  // /update_expense and reports the link from the returned transaction_id.
+  // Splitwise links a bank transaction only when the expense is created. Live
+  // probes (2026-12-21): update_expense rejects imported_transaction_id with a
+  // 400. Refused here rather than dropped from the schema, because zod would
+  // strip it and send an update that changes nothing but may notify people.
   describe('sw_update_expense imported_transaction_id', () => {
-    function updated(expense: Record<string, unknown>) {
-      mockRequest.mockImplementation(async (method: string, path: string) => {
-        if (method === 'GET' && path.startsWith('/get_expense/')) return { expense: { id: 77, deleted_at: null } } as never;
-        if (method === 'POST') return { expenses: [{ id: 77, deleted_at: null, ...expense }] } as never;
-        return {} as never;
-      });
-    }
-    const postedTo = () => mockRequest.mock.calls.find((c) => c[0] === 'POST') as unknown as [string, string, Record<string, unknown>];
-
-    it('sends only the link to /update_expense and reports imported_transaction_linked:true', async () => {
-      updated({ transaction_id: 'txn-uuid-2', transaction_method: 'imported_transaction' });
-      const { result, phase1 } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, imported_transaction_id: 'txn-uuid-2' });
-      expect(result.isError).toBeFalsy();
-      const [, path, body] = postedTo();
-      expect(path).toBe('/update_expense/77');
-      expect(body).toEqual({ imported_transaction_id: 'txn-uuid-2' });
-      expect(String(phase1.preview.action)).toMatch(/link imported transaction txn-uuid-2/);
-      const out = parseToolResult<Record<string, unknown>>(result);
-      expect(out.imported_transaction_linked).toBe(true);
-      expect(out).not.toHaveProperty('warning');
+    it.each([{}, { description: 'x' }])('is refused before any request, with the way out (%o)', async (extra) => {
+      const result = await harness.callTool('sw_update_expense', { expense_id: 77, imported_transaction_id: 'txn-uuid-2', ...extra });
+      expect(result.isError).toBe(true);
+      const text = (result.content as Array<{ text: string }>)[0].text;
+      expect(text).toMatch(/cannot link an existing expense/i);
+      expect(text).toContain('sw_create_expense');
+      expect(text).toMatch(/marker/);
+      expect(mockRequest).not.toHaveBeenCalled();
     });
 
-    it('warns, without failing, when Splitwise updated the expense but did not link it', async () => {
-      updated({ transaction_id: null, transaction_method: 'offline' });
-      const { result } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, imported_transaction_id: 'txn-uuid-2' });
-      expect(result.isError).toBeFalsy();
-      const out = parseToolResult<Record<string, unknown>>(result);
-      expect(out.imported_transaction_linked).toBe(false);
-      expect(String(out.warning)).toMatch(/updated expense 77.*not linked.*txn-uuid-2/i);
-      expect(String(out.warning)).not.toMatch(/create it again/);
-    });
-
-    it('adds nothing to an ordinary update', async () => {
-      updated({});
+    it('does not affect an ordinary update', async () => {
+      mockRequest.mockImplementation(async (method: string) =>
+        (method === 'GET' ? { expense: { id: 77, deleted_at: null } } : { expenses: [{ id: 77, deleted_at: null }] }) as never,
+      );
       const { result } = await confirmedCall(harness, mockRequest, 'sw_update_expense', { expense_id: 77, description: 'x' });
+      expect(result.isError).toBeFalsy();
       expect(parseToolResult<Record<string, unknown>>(result)).not.toHaveProperty('imported_transaction_linked');
     });
   });
