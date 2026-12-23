@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.10.2](https://github.com/chrischall/splitwise-mcp/compare/v3.10.1...v3.10.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#310](https://github.com/chrischall/splitwise-mcp/issues/310)) ([50e7075](https://github.com/chrischall/splitwise-mcp/commit/50e707533bd049d03e76ad95532c90fd83d2ed09))
+* **deps:** bump the MCP SDK to 2.6.0 ([#312](https://github.com/chrischall/splitwise-mcp/issues/312)) ([89161fa](https://github.com/chrischall/splitwise-mcp/commit/89161fad9e8302a5f92d703bb3a45fecb2643f92))
+
 ## [3.10.1](https://github.com/chrischall/splitwise-mcp/compare/v3.10.0...v3.10.1) (2026-12-21)
 
 
